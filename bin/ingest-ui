@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Launcher da TUI ingest-ui."""
+from pathlib import Path
+import os
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+os.environ.setdefault("ESCDELAY", "25")
+os.execv(sys.executable, [sys.executable, str(ROOT / "ingest_ui.py"), *sys.argv[1:]])
