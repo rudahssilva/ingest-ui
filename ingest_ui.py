@@ -347,6 +347,9 @@ class IngestUI:
         self.sink = None
         self.day_hint = None
         self.cfg = self._load_cfg()
+        self.menu = None
+        self.menu_title_hits = []
+        self.menu_rect = (0, 0, 0, 0)
         self.running = True
         self.init_curses()
 
@@ -377,6 +380,10 @@ class IngestUI:
                 curses.use_default_colors()
         except curses.error:
             pass
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION)
+        except Exception:
+            pass
 
     # ---------- desenho ----------
     def put(self, y, x, text, attr, maxw=None):
@@ -390,16 +397,23 @@ class IngestUI:
         except curses.error:
             pass
 
+    MENU_TITLES = ("Left", "File", "Command", "Options", "Right")
+
     def draw_chrome(self, h, w):
         # menu superior (estilo MC)
         menu_attr = self.th.style("menu", "_default_")
         hot = self.th.style("menu", "menuhot")
+        menusel = self.th.style("menu", "menusel")
         x = 0
-        for item, hotn in (("Left", 0), ("File", 0), ("Command", 0), ("Options", 0), ("Right", 0)):
+        self.menu_title_hits = []
+        for i, item in enumerate(self.MENU_TITLES):
             text = " " + item
-            self.put(0, x, " ", menu_attr)
-            self.put(0, x + 1, item[:hotn] if hotn else item[0], hot)
-            self.put(0, x + 2, item[1:], menu_attr)
+            active_mi = bool(self.menu and self.menu.get("idx") == i)
+            tattr = menusel if active_mi else menu_attr
+            self.put(0, x, " ", tattr)
+            self.put(0, x + 1, item[0], tattr if active_mi else hot)
+            self.put(0, x + 2, item[1:], tattr)
+            self.menu_title_hits.append((x, x + len(text) - 1, i))
             x += len(text) + 3
         self.put(0, x, " " * max(0, w - x), menu_attr)
         # barra de botões
@@ -408,7 +422,7 @@ class IngestUI:
         hk = self.th.style("buttonbar", "hotkey")
         self.put(by, 0, " " * w, bb)
         labels = [("1", "Help"), ("2", "Doctor"), ("3", "View"), ("4", "Edit"), ("5", "Copy"),
-                  ("6", "Transcode"), ("7", "AAF"), ("8", "Verify"), ("9", "Status"), ("10", "Quit")]
+                  ("6", "Transcode"), ("7", "AAF"), ("8", "Verify"), ("9", "Menu"), ("10", "Quit")]
         x = 1
         for num, name in labels:
             if x + len(num) + len(name) + 2 >= w:
@@ -427,7 +441,7 @@ class IngestUI:
             info = "Executando — aguarde (nao feche)..."
         else:
             info = (f"setas/Enter/Tab · ← sobe · → entra · i info · F5 copy · F6 transc · F7 AAF · "
-                    f"F8 verify · F9 status · H opcoes (HD2:{hdtxt} auto-eject:{ejtxt}) · F10 sai")
+                    f"F8 verify · F9 menu · H opcoes (HD2:{hdtxt} auto-eject:{ejtxt}) · F10 sai")
         self.put(sy, 1, info, sb, w - 2)
 
     def draw_panel(self, pidx, h, pw, x0, y0=1):
@@ -570,6 +584,8 @@ class IngestUI:
             self.draw_progress(h, w)
         elif self.msg is not None:
             self.draw_msg(h, w)
+        if self.menu is not None:
+            self.draw_menu(h, w)
         self.scr.refresh()
 
     def box(self, h, w, bh, bw, title, err=False):
@@ -1142,7 +1158,7 @@ class IngestUI:
 
         def go():
             self.start_worker("Status", run_status, ns, str(day) if day else "dias conhecidos", "")
-        self.ask_confirm("Resumo — Status (F9)", lines, go)
+        self.ask_confirm("Resumo — Status", lines, go)
 
     def _do_doctor(self):
         lines = ["Acao: Doctor", "Checa ffmpeg/ffprobe/raw2bmx/libs/aaf2/libxxhash, SSD AVID, discos e caminhos dos dias"]
@@ -1452,11 +1468,201 @@ class IngestUI:
             elif k == curses.KEY_RESIZE:
                 h, w = self.scr.getmaxyx()
 
+    def _panel_cmd(self, idx, action):
+        p = self.panels[idx]
+        if action == "up":
+            p.up()
+        elif action == "enter":
+            e = p.selected()
+            if e and e["is_dir"]:
+                p.enter()
+        elif action == "reload":
+            p.reload()
+        elif action == "info":
+            e = p.selected()
+            if e:
+                self.show_info(p.cwd / e["name"])
+
+    def _show_help(self):
+        self.msg = ("Ajuda — ingest-ui", [
+            "Setas ↑↓/PgUp/PgDn/Home/End · ← sobe pasta · → entra · Tab troca painel · Backspace sobe",
+            "Enter entra pasta / abre (video/audio=mpv, resto=xdg-open)",
+            "/ = pesquisar na pasta atual (incremental: seleciona enquanto digita; Esc restaura)",
+            "i = info do arquivo (duracao, fps, codec, resolucao, audio, TC...)",
+            "H = opcoes de copia: HD2 espelho (opcional) e auto-eject liga/desliga",
+            "TODA acao mostra RESUMO antes: Enter/O = OK · Esc/C = Cancelar",
+            "F5 Copy sha256+xxh128 (se HD2: HD1 verificado -> HD2)",
+            "F6 Transcode · F7 AAF (completo/rapido) · F8 Verify (quick/full) · F9 menu (Status, Doctor...)",
+            "Menu superior: F9 abre, setas navegam, Enter executa, Esc fecha; clique do mouse tambem funciona",
+            "Durante a execucao: Esc ou C = Cancelar (progresso salvo; F5/F6 retomam incompletos)",
+            "F3 viewer · F4 edita so documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
+        ], False)
+
+    def _open_aaf_choice(self):
+        self.open_choice("AAF syncmap do dia", [
+            ("f", "Completo — sha256 de todos os originais (lento)", lambda: self._do_aaf(False)),
+            ("q", "Rapido (--quick) — so existencia/tamanho dos originais", lambda: self._do_aaf(True)),
+            ("esc", "Cancelar", lambda: None),
+        ])
+
+    def _open_verify_choice(self):
+        self.open_choice("Verify — reconferir copias do dia", [
+            ("q", "Quick (default) — tamanho/mtime + xxh128", lambda: self._do_verify(False)),
+            ("f", "Full — sha256 de todos os originais (lento)", lambda: self._do_verify(True)),
+            ("esc", "Cancelar", lambda: None),
+        ])
+
+    def _open_copy_options(self):
+        self.open_choice("Opcoes de copia — HD2 (espelho) / auto-eject", self._copy_options())
+
+    def _menu_defs(self):
+        return [
+            ("Left", [
+                ("Ir para a pasta mae", "←", lambda: self._panel_cmd(0, "up")),
+                ("Entrar na pasta", "→", lambda: self._panel_cmd(0, "enter")),
+                ("Recarregar painel esquerdo", "", lambda: self._panel_cmd(0, "reload")),
+                ("Info do arquivo", "i", lambda: self._panel_cmd(0, "info")),
+            ]),
+            ("File", [
+                ("Copy / Ingest", "F5", self._do_copy),
+                ("Transcode", "F6", self._do_transcode),
+                ("Gerar AAF syncmap...", "F7", self._open_aaf_choice),
+                ("Verify...", "F8", self._open_verify_choice),
+                ("Status", "", self._do_status),
+                ("Doctor", "F2", self._do_doctor),
+                ("Opcoes de copia (HD2 / eject)", "H", self._open_copy_options),
+                ("Sair", "F10", self._menu_quit),
+            ]),
+            ("Command", [
+                ("Copy / Ingest", "F5", self._do_copy),
+                ("Transcode", "F6", self._do_transcode),
+                ("Gerar AAF syncmap...", "F7", self._open_aaf_choice),
+                ("Verify...", "F8", self._open_verify_choice),
+                ("Status", "", self._do_status),
+                ("Doctor", "F2", self._do_doctor),
+                ("Info do arquivo", "i", lambda: self._panel_cmd(self.active, "info")),
+                ("Pesquisar na pasta", "/", self.do_search),
+            ]),
+            ("Options", [
+                ("Opcoes de copia (HD2 / eject)", "H", self._open_copy_options),
+                ("Ajuda", "F1", self._show_help),
+            ]),
+            ("Right", [
+                ("Ir para a pasta mae", "←", lambda: self._panel_cmd(1, "up")),
+                ("Entrar na pasta", "→", lambda: self._panel_cmd(1, "enter")),
+                ("Recarregar painel direito", "", lambda: self._panel_cmd(1, "reload")),
+                ("Info do arquivo", "i", lambda: self._panel_cmd(1, "info")),
+            ]),
+        ]
+
+    def _menu_quit(self):
+        self.running = False
+
+    def _activate_menu_item(self, idx, sel):
+        try:
+            items = self._menu_defs()[idx][1]
+        except Exception:
+            self.menu = None
+            return
+        self.menu = None
+        if 0 <= sel < len(items):
+            try:
+                items[sel][2]()
+            except Exception as e:
+                self.msg = ("Menu", [str(e)], True)
+
+    def _handle_menu_key(self, k):
+        if self.menu is None:
+            return
+        menus = self._menu_defs()
+        idx = self.menu["idx"]
+        sel = self.menu["sel"]
+        items = menus[idx][1]
+        if k in (27, ord('q'), ord('Q'), curses.KEY_F9):
+            self.menu = None
+        elif k in (curses.KEY_LEFT, curses.KEY_RIGHT):
+            step = -1 if k == curses.KEY_LEFT else 1
+            self.menu = {"idx": (idx + step) % len(menus), "sel": 0}
+        elif k in (curses.KEY_UP, ord('k')):
+            self.menu["sel"] = (sel - 1) % max(1, len(items))
+        elif k in (curses.KEY_DOWN, ord('j')):
+            self.menu["sel"] = (sel + 1) % max(1, len(items))
+        elif k == curses.KEY_HOME:
+            self.menu["sel"] = 0
+        elif k == curses.KEY_END:
+            self.menu["sel"] = max(0, len(items) - 1)
+        elif k in (10, 13, curses.KEY_ENTER, 32):
+            self._activate_menu_item(idx, sel)
+
+    def draw_menu(self, h, w):
+        menus = self._menu_defs()
+        if not self.menu or not (0 <= self.menu.get("idx", -1) < len(menus)):
+            return
+        idx = self.menu["idx"]
+        sel = self.menu["sel"]
+        _title, items = menus[idx]
+        if not items:
+            return
+        base = self.th.style("menu", "_default_")
+        selattr = self.th.style("menu", "menusel")
+        mw = max(24, max(len(lab) + (len(kt) + 2 if kt else 0) for lab, kt, _ in items) + 5)
+        mw = min(mw, w - 4)
+        bx = self.menu_title_hits[idx][0] if idx < len(self.menu_title_hits) else 1
+        bx = max(0, min(bx, w - mw - 1))
+        by = 1
+        bh = len(items) + 2
+        for yy in range(by, by + bh):
+            self.put(yy, bx, " " * mw, base)
+        self.put(by, bx, "┌" + "─" * (mw - 2) + "┐", base)
+        self.put(by + bh - 1, bx, "└" + "─" * (mw - 2) + "┘", base)
+        for yy in range(by + 1, by + bh - 1):
+            self.put(yy, bx, "│", base)
+            self.put(yy, bx + mw - 1, "│", base)
+        for i, (lab, kt, _fn) in enumerate(items):
+            y = by + 1 + i
+            attr = selattr if i == sel else base
+            self.put(y, bx + 1, " " * (mw - 2), attr)
+            self.put(y, bx + 2, lab[:mw - 4], attr)
+            if kt:
+                keytxt = " " + kt + " "
+                kx = bx + mw - 1 - len(keytxt)
+                if kx > bx + 2 + len(lab) + 1:
+                    self.put(y, kx, keytxt, attr)
+        self.menu_rect = (bx, by, mw, bh)
+
+    def handle_mouse(self):
+        try:
+            _id, mx, my, _z, bstate = curses.getmouse()
+        except curses.error:
+            return
+        if not (bstate & curses.BUTTON1_CLICKED):
+            return
+        if self.worker is not None or self.confirm is not None or self.choice is not None or self.msg is not None:
+            return
+        if my == 0 and self.menu_title_hits:
+            for x0, x1, mi in self.menu_title_hits:
+                if x0 <= mx <= x1:
+                    if self.menu and self.menu.get("idx") == mi:
+                        self.menu = None
+                    else:
+                        self.menu = {"idx": mi, "sel": 0}
+                    return
+        if self.menu is None:
+            return
+        bx, by, mw, bh = self.menu_rect
+        if bx <= mx < bx + mw and by < my < by + bh - 1:
+            self._activate_menu_item(self.menu["idx"], my - (by + 1))
+        else:
+            self.menu = None
+
     def handle_key(self, k):
         if self.worker is not None:
             if k in (27, ord('c'), ord('C')) and not is_cancelled():
                 request_cancel()
                 self.cancelling = True
+            return
+        if self.menu is not None:
+            self._handle_menu_key(k)
             return
         if self.confirm is not None:
             if k in (10, 13, 32, ord('o'), ord('O')):
@@ -1492,7 +1698,7 @@ class IngestUI:
             if e:
                 self.show_info(p.cwd / e["name"])
         elif k in (ord('h'), ord('H')):
-            self.open_choice("Opcoes de copia — HD2 (espelho) / auto-eject", self._copy_options())
+            self._open_copy_options()
         elif k == ord('/'):
             self.do_search()
         elif k in (curses.KEY_UP, ord('k')):
@@ -1518,18 +1724,7 @@ class IngestUI:
         elif k in (curses.KEY_BACKSPACE, 127, 8):
             p.up()
         elif k == curses.KEY_F1:
-            self.msg = ("Ajuda — ingest-ui", [
-                "Setas ↑↓/PgUp/PgDn/Home/End · ← sobe pasta · → entra · Tab troca painel · Backspace sobe",
-                "Enter entra pasta / abre (video/audio=mpv, resto=xdg-open)",
-                "/ = pesquisar na pasta atual (incremental: seleciona enquanto digita; Esc restaura)",
-                "i = info do arquivo (duracao, fps, codec, resolucao, audio, TC...)",
-                "H = opcoes de copia: HD2 espelho (opcional) e auto-eject liga/desliga",
-                "TODA acao mostra RESUMO antes: Enter/O = OK · Esc/C = Cancelar",
-                "F5 Copy sha256+xxh128 (se HD2: HD1 verificado -> HD2)",
-                "F6 Transcode · F7 AAF (completo/rapido) · F8 Verify (quick/full) · F9 Status · F2 Doctor",
-                "Durante a execucao: Esc ou C = Cancelar (progresso salvo; F5/F6 retomam incompletos)",
-                "F3 viewer · F4 edita so documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
-            ], False)
+            self._show_help()
         elif k == curses.KEY_F2:
             self._do_doctor()
         elif k == curses.KEY_F3:
@@ -1549,19 +1744,11 @@ class IngestUI:
         elif k == curses.KEY_F6:
             self._do_transcode()
         elif k == curses.KEY_F7:
-            self.open_choice("AAF syncmap do dia", [
-                ("f", "Completo — sha256 de todos os originais (lento)", lambda: self._do_aaf(False)),
-                ("q", "Rapido (--quick) — so existencia/tamanho dos originais", lambda: self._do_aaf(True)),
-                ("esc", "Cancelar", lambda: None),
-            ])
+            self._open_aaf_choice()
         elif k == curses.KEY_F8:
-            self.open_choice("Verify — reconferir copias do dia", [
-                ("q", "Quick (default) — tamanho/mtime + xxh128", lambda: self._do_verify(False)),
-                ("f", "Full — sha256 de todos os originais (lento)", lambda: self._do_verify(True)),
-                ("esc", "Cancelar", lambda: None),
-            ])
+            self._open_verify_choice()
         elif k == curses.KEY_F9:
-            self._do_status()
+            self.menu = {"idx": 0, "sel": 0}
         elif k == curses.KEY_F10 or k in (ord('q'),):
             self.running = False
         elif k == curses.KEY_RESIZE:
@@ -1574,7 +1761,10 @@ class IngestUI:
                 self.draw()
                 k = self.scr.getch()
                 if k != -1:
-                    self.handle_key(k)
+                    if k == curses.KEY_MOUSE:
+                        self.handle_mouse()
+                    else:
+                        self.handle_key(k)
             except KeyboardInterrupt:
                 self.running = False
         return 0
