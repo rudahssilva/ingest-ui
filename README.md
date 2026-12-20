@@ -70,7 +70,7 @@ Abre com dois painéis em `/run/media/$USER` (ou passe os caminhos: `ingest-ui O
 | F6 | Transcode do dia (vídeo + áudio externo) |
 | F7 | gerar AAF (completo com sha256 ou rápido) |
 | F8 | Verify (quick ou full) |
-| F9 | menu superior (Left/File/Command/Options/Right; Status, Doctor, AAF, Verify, opções…) |
+| F9 | menu superior (Left/File/Command/Options/Right; Status, Doctor, AAF, Verify, opções…) — ou pressione a letra destacada: **L**eft, **F**ile, **C**ommand, **O**ptions, **R**ight |
 | F2 | Doctor |
 | F3 / F4 | visualizar / editar documento de texto (F4 não abre mídia no editor) |
 | F1 / F10 | ajuda / sair |

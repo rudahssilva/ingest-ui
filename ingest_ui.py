@@ -1609,8 +1609,8 @@ class IngestUI:
                 "i = file info (duration, fps, codec, resolution, audio, TC...)"),
             _tr("H = opções de cópia: HD2 espelho (opcional) e auto-eject liga/desliga",
                 "H = copy options: HD2 mirror (optional) and auto-eject on/off"),
-            _tr("F9 = menu superior (Left/File/Command/Options/Right); setas navegam, Enter executa, Esc fecha",
-                "F9 = top menu (Left/File/Command/Options/Right); arrows navigate, Enter runs, Esc closes"),
+            _tr("F9 ou as letras L/F/C/O/R (destacadas no topo) abrem os menus superiores; setas navegam, Enter executa, Esc fecha",
+                "F9 or the letters L/F/C/O/R (highlighted at the top) open the top menus; arrows navigate, Enter runs, Esc closes"),
             _tr("TODA ação mostra RESUMO antes: Tab/←→ escolhe botão · Enter confirma · Esc cancela",
                 "EVERY action shows a SUMMARY first: Tab/←→ picks button · Enter confirms · Esc cancels"),
             _tr("F5 Copy sha256+xxh128 (se HD2: HD1 verificado -> HD2)",
@@ -1621,8 +1621,8 @@ class IngestUI:
                 "During a run: Enter (focused button), Esc or C cancels — progress saved; F5/F6 resume"),
             _tr("F3 viewer · F4 edita só documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
                 "F3 viewer · F4 edits text documents only (txt, md, html, json...) · F1 Help · F10 quit"),
-            _tr("Trocar idioma: F9 → Options → Idioma / Language",
-                "Change language: F9 → Options → Language / Idioma"),
+            _tr("Trocar idioma: F9 (ou O) → Options → Idioma / Language",
+                "Change language: F9 (or O) → Options → Language / Idioma"),
         ], False)
 
     def _open_aaf_choice(self):
@@ -1711,7 +1711,11 @@ class IngestUI:
         idx = self.menu["idx"]
         sel = self.menu["sel"]
         items = menus[idx][1]
-        if k in (27, ord('q'), ord('Q'), curses.KEY_F9):
+        hot = {ord(ch): i for i, ch in enumerate("lfcor")}
+        kk = k + 32 if ord('A') <= k <= ord('Z') else k
+        if kk in hot:
+            self.menu = {"idx": hot[kk], "sel": 0}
+        elif k in (27, ord('q'), ord('Q'), curses.KEY_F9):
             self.menu = None
         elif k in (curses.KEY_LEFT, curses.KEY_RIGHT):
             step = -1 if k == curses.KEY_LEFT else 1
@@ -1878,6 +1882,12 @@ class IngestUI:
             self.msg = None
             return
         p = self.panels[self.active]
+        # atalhos dos menus superiores (primeira letra destacada, como no MC)
+        menu_hot = {ord('l'): 0, ord('f'): 1, ord('c'): 2, ord('o'): 3, ord('r'): 4}
+        kk = k + 32 if ord('A') <= k <= ord('Z') else k
+        if kk in menu_hot:
+            self.menu = {"idx": menu_hot[kk], "sel": 0}
+            return
         if k == curses.KEY_LEFT:
             p.up()
         elif k == curses.KEY_RIGHT:
