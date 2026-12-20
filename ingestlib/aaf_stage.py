@@ -12,7 +12,7 @@ from . import ui
 from .ui import Abort, Log, Bar, colorize, print_box, stage_banner
 from .hashutil import sha256_file
 from .common import (
-    AVID_AAF, DEFAULT_AVID, DayLock, human, human_dur, copy_file_atomic, load_json, save_json,
+    AVID_AAF, DEFAULT_MEDIA_DEST, DayLock, human, human_dur, copy_file_atomic, load_json, save_json,
     choose_day, find_manifests, default_project, report_path, log_path, write_result,
     child_env, set_active_child, stop_active_child, day_video_cards, resolve_card_dir,
     list_video_files, is_video_file, Cancelled, is_cancelled, check_cancel, start_cancel_watcher,
@@ -59,9 +59,9 @@ def run_aaf(args):
         res["write"] = True
         state = load_json(day_dir / ".ingest" / "state.json", {}) or {}
         project = state.get("project") or default_project(day_dir)
-        avid_path = Path(getattr(args, "avid", None)).expanduser() if getattr(args, "avid", None) else DEFAULT_AVID
-        ale_dir = avid_path / "ALE"
-        mxf_dir = avid_path / "Avid MediaFiles" / "MXF" / date.replace("-", "")
+        dest_path = Path(getattr(args, "media_dest", None)).expanduser() if getattr(args, "media_dest", None) else DEFAULT_MEDIA_DEST
+        ale_dir = dest_path / "ALE"
+        mxf_dir = dest_path / "Avid MediaFiles" / "MXF" / date.replace("-", "")
 
         vids, aud = find_manifests(day_dir, ale_dir)
         if not vids and not (aud and aud.is_file()):

@@ -7,18 +7,18 @@ from pathlib import Path
 from . import ui
 from .ui import Log, colorize, print_box, stage_banner
 from .common import (
-    DEFAULT_AVID, known_days, choose_day, load_json, default_project,
+    DEFAULT_MEDIA_DEST, known_days, choose_day, load_json, default_project,
     day_video_cards, resolve_card_dir, list_video_files, day_audio_dirs,
     find_manifests, copy_json_path, human, report_path, safe_name,
 )
 from .copy_stage import ensure_copy_json
 
 
-def _status_rows(day_dir, avid=None):
+def _status_rows(day_dir, media_dest=None):
     day_dir = Path(day_dir)
     date = day_dir.name.replace("DAY_", "")
-    avid_path = Path(avid).expanduser() if avid else DEFAULT_AVID
-    ale_dir = avid_path / "ALE"
+    dest_path = Path(media_dest).expanduser() if media_dest else DEFAULT_MEDIA_DEST
+    ale_dir = dest_path / "ALE"
     rows = []
     doc = ensure_copy_json(day_dir)
     cards_copy = doc.get("cards", {})
@@ -107,7 +107,7 @@ def run_status(args):
     json_out = bool(getattr(args, "json", False))
     out = {}
     for d in days:
-        rows = _status_rows(d, getattr(args, "avid", None))
+        rows = _status_rows(d, getattr(args, "media_dest", None))
         title = f"STATUS · {default_project(d)} · {d.name}"
         print_box(log, title, rows, "cyan")
         log.line(colorize(f"  {d}", "gray"))

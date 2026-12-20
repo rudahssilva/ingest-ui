@@ -373,6 +373,11 @@ EN_PHRASES = [
     ("ou", "or"),
     ("que", "that"),
     ("data detectada", "detected date"),
+    ("destino de midia nao encontrado/montado em", "media destination not found/mounted at"),
+    ("destino de midia montado", "media destination mounted"),
+    ("destino de midia gravavel", "media destination writable"),
+    ("destino de midia", "media destination"),
+    ("midia", "media"),
     ("data do sistema (fallback)", "system date (fallback)"),
     ("data de criacao do clipe (metadata)", "clip creation date (metadata)"),
     ("nome do arquivo + mtime", "filename + mtime"),
@@ -401,7 +406,7 @@ EN_PHRASES = [
 # palavras em português que não devem ser traduzidas por serem nomes técnicos
 _EN_KEEP = {
     "ingest", "copy", "transcode", "aaf", "mxf", "ale", "dnxhd", "umid",
-    "avid", "raw", "mov", "wav", "bwf", "json", "sha256", "xxh128", "ok",
+    "media_dest", "raw", "mov", "wav", "bwf", "json", "sha256", "xxh128", "ok",
     "fail", "pass", "status", "doctor", "verify", "eject", "proxy", "hd1",
     "hd2", "mastermobs", "compositionmob", "compositionmob", "tc", "fps",
     "ffmpeg", "ffprobe", "raw2bmx", "pyaaf2", "libxxhash",

@@ -29,7 +29,7 @@ SAMPLES_PER_FRAME = 48000 // FPS  # 2000
 
 # locator dos WAVs (fallback legado AMA): no Avid/Wine o Audio precisa de um
 # caminho Windows. Configure o mapeamento host->drive em INGEST_WIN_DRIVE_MAP,
-# separado por ';': "/media/me/ATLAS=E:/;/media/me/AVID=I:/"
+# separado por ';': "/mnt/disk1=E:/;/mnt/disk2=I:/"
 def _drive_pairs():
     pairs = []
     for item in (os.environ.get("INGEST_WIN_DRIVE_MAP") or "").split(";"):

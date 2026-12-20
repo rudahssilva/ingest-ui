@@ -10,7 +10,7 @@ from pathlib import Path
 from . import ui
 from .ui import Abort, Log, Bar, colorize, ask, ask_yes, print_box, stage_banner
 from .common import (
-    AVID_INGEST, AVID_AUDIO, DEFAULT_AVID, DayLock, human, human_dur,
+    AVID_INGEST, AVID_AUDIO, DEFAULT_MEDIA_DEST, DayLock, human, human_dur,
     copy_file_atomic, save_json, load_json, choose_day, register_known_day,
     day_video_cards, resolve_card_dir, day_audio_dirs, list_video_files,
     find_manifests, default_project, log_path, write_result, child_env,
@@ -64,16 +64,16 @@ def _run_child_with_bar(cmd, log, bar, parse_mode, abort_on_signal=None):
     return rc, tail, avisos
 
 
-def _transcode_core(day_dir, log, profile="36", avid=None, do_video=True, do_audio=True,
+def _transcode_core(day_dir, log, profile="36", media_dest=None, do_video=True, do_audio=True,
                     project=None, json_out=False):
     day_dir = Path(day_dir)
     date = day_dir.name.replace("DAY_", "")
     project = project or default_project(day_dir)
-    avid_path = Path(avid).expanduser() if avid else DEFAULT_AVID
-    if not avid_path.is_dir():
-        raise Abort(f"SSD AVID nao encontrado/montado em {avid_path}")
-    mxf_dir = avid_path / "Avid MediaFiles" / "MXF" / date.replace("-", "")
-    ale_dir = avid_path / "ALE"
+    dest_path = Path(media_dest).expanduser() if media_dest else DEFAULT_MEDIA_DEST
+    if not dest_path.is_dir():
+        raise Abort(f"destino de midia nao encontrado/montado em {dest_path}")
+    mxf_dir = dest_path / "Avid MediaFiles" / "MXF" / date.replace("-", "")
+    ale_dir = dest_path / "ALE"
     mxf_dir.mkdir(parents=True, exist_ok=True)
     ale_dir.mkdir(parents=True, exist_ok=True)
 
@@ -131,7 +131,7 @@ def _transcode_core(day_dir, log, profile="36", avid=None, do_video=True, do_aud
         cmd = [sys.executable, str(AVID_INGEST), "--card", str(cdir), "--card-name", card,
                "--limit", "999999", "--mxf-dir", str(mxf_dir), "--ale-dir", str(ale_dir),
                "--ale-name", ale_name, "--project", project, "--profile", profile,
-               "--stage", str(avid_path / ".ingest-staging")]
+               "--stage", str(dest_path / ".ingest-staging")]
         t0 = time.time()
         bar = Bar(log, f"Video · {card}", len(vids), "clipe", "bmagenta")
         bar.update(0, extra="iniciando...", force=True)
@@ -187,7 +187,7 @@ def _transcode_core(day_dir, log, profile="36", avid=None, do_video=True, do_aud
             for ad in adirs:
                 cmd += ["--audio-dir", str(ad)]
             cmd += ["--mxf-dir", str(mxf_dir), "--out-manifest", str(audio_manifest),
-                    "--project", project, "--stage", str(avid_path / ".ingest-staging")]
+                    "--project", project, "--stage", str(dest_path / ".ingest-staging")]
             t0 = time.time()
             bar = Bar(log, "Audio ext", total_wavs, "wav", "bblue")
             bar.update(0, extra="iniciando...", force=True)
@@ -230,7 +230,7 @@ def _transcode_core(day_dir, log, profile="36", avid=None, do_video=True, do_aud
     return all_ok
 
 
-def run_transcode_for_day(day_dir, log=None, profile="36", avid=None,
+def run_transcode_for_day(day_dir, log=None, profile="36", media_dest=None,
                           do_video=True, do_audio=True, json_out=False):
     day_dir = Path(day_dir)
     own_log = log is None
@@ -239,7 +239,7 @@ def run_transcode_for_day(day_dir, log=None, profile="36", avid=None,
     lock = DayLock(day_dir, "transcode")
     try:
         lock.acquire()
-        return _transcode_core(day_dir, log, profile=profile, avid=avid,
+        return _transcode_core(day_dir, log, profile=profile, media_dest=media_dest,
                                do_video=do_video, do_audio=do_audio, json_out=json_out)
     except Cancelled:
         log.line(colorize("CANCELADO pelo usuario — retoma de onde parou com 'ingest transcode'.", "bold", "yellow"))
@@ -275,7 +275,7 @@ def run_transcode(args):
         if getattr(args, "only_audio", False):
             do_video = False
         ok = _transcode_core(day_dir, log, profile=getattr(args, "profile", "36"),
-                             avid=getattr(args, "avid", None), do_video=do_video, do_audio=do_audio,
+                             media_dest=getattr(args, "media_dest", None), do_video=do_video, do_audio=do_audio,
                              project=getattr(args, "project", None),
                              json_out=getattr(args, "json", False))
         return 0 if ok else 1

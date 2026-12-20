@@ -89,7 +89,7 @@ ingest copy --source /run/media/$USER/210226 --dest /mnt/HD1
 # espelhar HD1 -> HD2 depois que HD1 verificar 100%
 ingest copy --source /run/media/$USER/A001 --dest /mnt/HD1 --mirror /mnt/HD2
 
-# transcode (vídeo -> DNxHD 36 MXF + ALE; áudio -> MXF) no SSD AVID
+# transcode (vídeo -> DNxHD 36 MXF + ALE; áudio -> MXF) no destino de mídia
 ingest transcode /caminho/DAY_2026-02-21
 
 # AAF syncmap (completo: reconfere sha256 dos originais; --quick: só existência/tamanho)
@@ -122,7 +122,7 @@ DAY_2026-02-21/
     quarantine/                 # arquivos corrompidos encontrados
 ```
 
-O transcode grava em `<INGEST_AVID>/Avid MediaFiles/MXF/<YYYYMMDD>/` e `<INGEST_AVID>/ALE/` (MXF, ALE, manifestos e `<DAY>_syncmap.aaf`).
+O transcode grava em `<INGEST_MEDIA_DEST>/Avid MediaFiles/MXF/<YYYYMMDD>/` e `<INGEST_MEDIA_DEST>/ALE/` (MXF, ALE, manifestos e `<DAY>_syncmap.aaf`). O `INGEST_MEDIA_DEST` é a raiz do disco/pasta de destino (default `~/ingest-media`); pode ser passado também por `--media-dest` nos subcomandos `copy`/`transcode`/`aaf`/`status`.
 
 ## Como o AAF é montado
 
@@ -138,12 +138,12 @@ O transcode grava em `<INGEST_AVID>/Avid MediaFiles/MXF/<YYYYMMDD>/` e `<INGEST_
 | Variável | Default | Para quê |
 |---|---|---|
 | `INGEST_MEDIA_ROOT` | `/run/media/$USER` | raiz onde cartões/HDs aparecem montados |
-| `INGEST_AVID` | `$INGEST_MEDIA_ROOT/AVID` | raiz do SSD de mídia do Avid (MXF/ALE/AAF) |
+| `INGEST_MEDIA_DEST` | `~/ingest-media` | raiz do destino de mídia (Avid MediaFiles/ + ALE/ + AAF) |
 | `INGEST_STATE_HOME` | `~/.local/state/ingest` | lista de dias conhecidos (`days.json`) |
 | `INGEST_TOOLS_DIR` | `./tools` | pasta dos scripts `avid-ingest*.py` e `avid-day-aaf.py` |
 | `RAW2BMX` | PATH ou `~/.local/bin/raw2bmx` | binário do `raw2bmx` |
 | `RAW2BMX_LIB` | `~/.local/lib` | pasta das bibliotecas do bmx (`libbmx`, `libMXF`) |
-| `INGEST_WIN_DRIVE_MAP` | vazio | mapeamento host→drive Windows para o fallback legado de WAV AMA no AAF, ex.: `/run/media/me/ATLAS=E:/;/run/media/me/AVID=I:/` |
+| `INGEST_WIN_DRIVE_MAP` | vazio | mapeamento host→drive Windows para o fallback legado de WAV AMA no AAF, ex.: `/mnt/disk1=E:/;/mnt/disk2=I:/` |
 | `INGEST_PROJECT` | `INGEST` | nome de projeto default dos scripts auxiliares |
 
 ## Observações e limites

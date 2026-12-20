@@ -13,7 +13,7 @@ from . import ui
 from .ui import Abort, Log, Bar, colorize, ask, ask_yes, print_box, stage_banner
 from .hashutil import sha256_file, xxh128_file, hashes_of_file
 from .common import (
-    HOME, DEFAULT_AVID, DayLock, human, human_dur, fsync_dir, save_json, load_json,
+    HOME, DEFAULT_MEDIA_DEST, DayLock, human, human_dur, fsync_dir, save_json, load_json,
     free_bytes, list_disks, print_disks, register_known_day, safe_name,
     is_video_file, is_raw_file, list_files_recursive, list_video_files, media_kind_dir,
     detect_date_from_sources, valid_date, copy_json_path, day_video_cards,
@@ -605,7 +605,7 @@ def run_copy(args):
             try:
                 from .transcode_stage import run_transcode_for_day
                 ok_t = run_transcode_for_day(day_dir, log=log, profile=getattr(args, "profile", "36"),
-                                             avid=getattr(args, "avid", None),
+                                             media_dest=getattr(args, "media_dest", None),
                                              do_video=True, do_audio=True, json_out=False)
                 if not ok_t:
                     res["status"] = "FAIL"

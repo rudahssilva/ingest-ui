@@ -29,7 +29,7 @@ def build_parser():
     pc.add_argument("--mirror", action="append", help="destino espelho (opcional; copia e confere tambem)")
     pc.add_argument("--then-transcode", "-t", action="store_true", help="se a copia terminar OK, roda transcode do dia em seguida")
     pc.add_argument("--profile", default="36", choices=["36", "145", "175x"])
-    pc.add_argument("--avid", help="ponto do SSD AVID (para transcode automatico)")
+    pc.add_argument("--media-dest", help="raiz do destino de midia (Avid MediaFiles/ e ALE/)")
     pc.add_argument("--yes", "-y", action="store_true", help="nao pergunta confirmacao")
     pc.add_argument("--dry-run", action="store_true", help="mostra o plano sem copiar")
     _add_ui(pc)
@@ -40,14 +40,14 @@ def build_parser():
     pt.add_argument("--audio", dest="only_audio", action="store_true", help="so audio externo")
     pt.add_argument("--profile", default="36", choices=["36", "145", "175x"])
     pt.add_argument("--project")
-    pt.add_argument("--avid")
+    pt.add_argument("--media-dest", dest="media_dest")
     pt.add_argument("--yes", "-y", action="store_true")
     _add_ui(pt)
 
     pa = sub.add_parser("aaf", help="gera AAF syncmap + conferencia (ex-sync)")
     pa.add_argument("day", nargs="?", help="pasta DAY_... (default: escolher)")
     pa.add_argument("--quick", action="store_true", help="pula sha256 dos originais (so existencia/tamanho)")
-    pa.add_argument("--avid")
+    pa.add_argument("--media-dest", dest="media_dest")
     _add_ui(pa)
 
     pv = sub.add_parser("verify", help="reconfere as copias do HD contra o copy.json")
@@ -58,7 +58,7 @@ def build_parser():
 
     ps = sub.add_parser("status", help="mostra copiado/transcodado/AAF por dia")
     ps.add_argument("day", nargs="?", help="pasta DAY_... (default: dias conhecidos)")
-    ps.add_argument("--avid")
+    ps.add_argument("--media-dest", dest="media_dest")
     _add_ui(ps)
 
     pd = sub.add_parser("doctor", help="checa dependencias, discos e caminhos dos dias")

@@ -33,16 +33,14 @@ def _sig_handler(signum, frame):
     raise KeyboardInterrupt
 from aaf2 import mxf as amxf
 
-def _default_avid_root():
-    if os.environ.get("INGEST_AVID"):
-        return Path(os.environ["INGEST_AVID"]).expanduser()
-    media = (Path(os.environ["INGEST_MEDIA_ROOT"]).expanduser() if os.environ.get("INGEST_MEDIA_ROOT")
-             else Path("/run/media") / (os.environ.get("USER") or Path.home().name))
-    return media / "AVID"
+def _default_dest_root():
+    if os.environ.get("INGEST_MEDIA_DEST"):
+        return Path(os.environ["INGEST_MEDIA_DEST"]).expanduser()
+    return Path.home() / "ingest-media"
 
 
 DEFAULT_PROJECT = os.environ.get("INGEST_PROJECT") or "INGEST"
-STAGE_DEFAULT = os.environ.get("AVID_STAGE_DEFAULT") or str(_default_avid_root() / ".ingest-staging")
+STAGE_DEFAULT = os.environ.get("INGEST_STAGE_DEFAULT") or str(_default_dest_root() / ".ingest-staging")
 RAW2BMX = os.environ.get("RAW2BMX") or shutil.which("raw2bmx") or str(Path.home() / ".local/bin/raw2bmx")
 _LOCAL_LIB = str(Path(os.environ.get("RAW2BMX_LIB") or (Path.home() / ".local/lib")).expanduser())
 if os.path.isdir(_LOCAL_LIB) and _LOCAL_LIB not in os.environ.get("LD_LIBRARY_PATH", "").split(":"):

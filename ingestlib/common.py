@@ -48,7 +48,7 @@ def _media_root():
 
 
 MEDIA_ROOT = _media_root()
-DEFAULT_AVID = Path(os.environ.get("INGEST_AVID") or (MEDIA_ROOT / "AVID")).expanduser()
+DEFAULT_MEDIA_DEST = Path(os.environ.get("INGEST_MEDIA_DEST") or (HOME / "ingest-media")).expanduser()
 STATE_HOME = Path(os.environ.get("INGEST_STATE_HOME") or (HOME / ".local/state/ingest")).expanduser()
 KNOWN_PATH = STATE_HOME / "days.json"
 
@@ -461,7 +461,7 @@ def find_manifests(day_dir, ale_dir=None):
             else:
                 vids.append(p)
     date = day_dir.name.replace("DAY_", "")
-    ale = Path(ale_dir) if ale_dir else DEFAULT_AVID / "ALE"
+    ale = Path(ale_dir) if ale_dir else DEFAULT_MEDIA_DEST / "ALE"
     if ale.is_dir():
         if not vids:
             for p in sorted(ale.glob(f"DAY_{date}_*.manifest.json")):

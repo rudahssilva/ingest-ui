@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .ui import Log, colorize, print_box
 from .common import (
-    HOME, AVID_INGEST, AVID_AUDIO, AVID_AAF, RAW2BMX, RAW2BMX_LIB, DEFAULT_AVID,
+    HOME, AVID_INGEST, AVID_AUDIO, AVID_AAF, RAW2BMX, RAW2BMX_LIB, DEFAULT_MEDIA_DEST,
     known_days, state_path, load_json, free_bytes, list_disks, human,
 )
 
@@ -49,9 +49,9 @@ def run_doctor(args=None):
         chk("libxxhash (xxh128 via ctypes)", True, "ok")
     except Exception as e:
         chk("libxxhash (xxh128 via ctypes)", False, str(e))
-    chk("SSD AVID montado", DEFAULT_AVID.is_dir(), str(DEFAULT_AVID))
-    if DEFAULT_AVID.is_dir():
-        chk("SSD AVID gravavel", os.access(DEFAULT_AVID, os.W_OK), f"{human(free_bytes(DEFAULT_AVID))} livres")
+    chk("destino de midia montado", DEFAULT_MEDIA_DEST.is_dir(), str(DEFAULT_MEDIA_DEST))
+    if DEFAULT_MEDIA_DEST.is_dir():
+        chk("destino de midia gravavel", os.access(DEFAULT_MEDIA_DEST, os.W_OK), f"{human(free_bytes(DEFAULT_MEDIA_DEST))} livres")
 
     known = known_days()
     if known:

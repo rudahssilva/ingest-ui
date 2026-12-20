@@ -6,7 +6,7 @@ Fluxo (tudo offline, sem abrir Avid/Resolve):
   raw2bmx (bmx, -t avid): gera os 3 MXF OP-Atom no perfil "Avid native MXF OPAtom"
       (Material Package com V1/A1/A2 compartilhado entre os 3 arquivos,
        FileSourcePackage por arquivo, PhysicalSourcePackage com nome = tape)
-  confere estrutura (aaf2.mxf) + ffprobe + move para <AVID>/Avid MediaFiles/MXF/1
+  confere estrutura (aaf2.mxf) + ffprobe + move para <dest>/Avid MediaFiles/MXF/1
   ALE do cartao + manifesto (sha256 da fonte, timecodes, UMIDs)
 
 Uso:
@@ -40,19 +40,17 @@ def _sig_handler(signum, frame):
 from aaf2 import mxf as amxf
 
 
-def _default_avid_root():
-    if os.environ.get("INGEST_AVID"):
-        return Path(os.environ["INGEST_AVID"]).expanduser()
-    media = (Path(os.environ["INGEST_MEDIA_ROOT"]).expanduser() if os.environ.get("INGEST_MEDIA_ROOT")
-             else Path("/run/media") / (os.environ.get("USER") or Path.home().name))
-    return media / "AVID"
+def _default_dest_root():
+    if os.environ.get("INGEST_MEDIA_DEST"):
+        return Path(os.environ["INGEST_MEDIA_DEST"]).expanduser()
+    return Path.home() / "ingest-media"
 
 
-_AVID_ROOT = _default_avid_root()
+_DEST_ROOT = _default_dest_root()
 DEFAULT_PROJECT = os.environ.get("INGEST_PROJECT") or "INGEST"
-MXF_DEFAULT = os.environ.get("AVID_MXF_DEFAULT") or str(_AVID_ROOT / "Avid MediaFiles" / "MXF" / "1")
-ALE_DEFAULT = os.environ.get("AVID_ALE_DEFAULT") or str(_AVID_ROOT / "ALE")
-STAGE_DEFAULT = os.environ.get("AVID_STAGE_DEFAULT") or str(_AVID_ROOT / ".ingest-staging")
+MXF_DEFAULT = os.environ.get("INGEST_MXF_DEFAULT") or str(_DEST_ROOT / "Avid MediaFiles" / "MXF" / "1")
+ALE_DEFAULT = os.environ.get("INGEST_ALE_DEFAULT") or str(_DEST_ROOT / "ALE")
+STAGE_DEFAULT = os.environ.get("INGEST_STAGE_DEFAULT") or str(_DEST_ROOT / ".ingest-staging")
 RAW2BMX = os.environ.get("RAW2BMX") or shutil.which("raw2bmx") or str(Path.home() / ".local/bin/raw2bmx")
 _LOCAL_LIB = str(Path(os.environ.get("RAW2BMX_LIB") or (Path.home() / ".local/lib")).expanduser())
 if os.path.isdir(_LOCAL_LIB) and _LOCAL_LIB not in os.environ.get("LD_LIBRARY_PATH", "").split(":"):

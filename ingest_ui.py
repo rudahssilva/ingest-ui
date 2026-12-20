@@ -995,8 +995,6 @@ class IngestUI:
             tp = Path(target)
             if tp.parent != icommon.MEDIA_ROOT:
                 return None
-            if tp.name.upper() == "AVID":
-                return None
             r = subprocess.run(["udisksctl", "unmount", "-b", dev], capture_output=True, text=True, timeout=30)
             if r.returncode != 0:
                 msg = (r.stderr or r.stdout).strip().splitlines()
@@ -1117,7 +1115,7 @@ class IngestUI:
         ]
         ns = argparse.Namespace(source=[str(src)], audio=None, dest=str(dst), day=None, date=None,
                                 project=None, mirror=mirrors or None, then_transcode=False, profile="36",
-                                avid=None, yes=True, dry_run=False, json=False, color=False, no_color=True)
+                                media_dest=None, yes=True, dry_run=False, json=False, color=False, no_color=True)
         from ingestlib.copy_stage import run_copy
 
         def after(rc, snap):
@@ -1159,13 +1157,13 @@ class IngestUI:
                 f"Video: {len(cards)} card(s), {clips} clips -> DNxHD 36 MXF OP-Atom + ALE"),
             _tr(f"Áudio externo: {len(adirs)} pasta(s), {wavs} WAV -> MXF OP-Atom (1/canal)",
                 f"External audio: {len(adirs)} folder(s), {wavs} WAV -> MXF OP-Atom (1/channel)"),
-            _tr(f"Destino: {icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/... + ALE",
-                f"Destination: {icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/... + ALE"),
+            _tr(f"Destino: {icommon.DEFAULT_MEDIA_DEST}/Avid MediaFiles/MXF/... + ALE",
+                f"Destination: {icommon.DEFAULT_MEDIA_DEST}/Avid MediaFiles/MXF/... + ALE"),
             _tr("Retomável: clipes/WAV já prontos são pulados; incompletos refeitos",
                 "Resumable: finished clips/WAV are skipped; incomplete ones redone"),
         ]
         ns = argparse.Namespace(day=str(day), only_video=False, only_audio=False, profile="36",
-                                project=None, avid=None, yes=True, json=False, color=False, no_color=True)
+                                project=None, media_dest=None, yes=True, json=False, color=False, no_color=True)
         from ingestlib.transcode_stage import run_transcode
 
         def go():
@@ -1188,9 +1186,9 @@ class IngestUI:
             _tr(f"Modo: {mode}", f"Mode: {mode}"),
             _tr("Confere: MXF/tamanho/UMID, ALE, MasterMobs/CompositionMob do AAF",
                 "Checks: MXF/size/UMID, ALE, AAF MasterMobs/CompositionMob"),
-            f"AAF: {icommon.DEFAULT_AVID}/ALE/{day.name}_syncmap.aaf",
+            f"AAF: {icommon.DEFAULT_MEDIA_DEST}/ALE/{day.name}_syncmap.aaf",
         ]
-        ns = argparse.Namespace(day=str(day), quick=quick, avid=None, json=False, color=False, no_color=True)
+        ns = argparse.Namespace(day=str(day), quick=quick, media_dest=None, json=False, color=False, no_color=True)
         from ingestlib.aaf_stage import run_aaf
 
         def go():
@@ -1229,7 +1227,7 @@ class IngestUI:
                 f"Day: {day if day else '(list of known days)'}"),
             _tr("Mostra copy / transcode / áudio / AAF", "Shows copy / transcode / audio / AAF"),
         ]
-        ns = argparse.Namespace(day=str(day) if day else None, avid=None, json=False, color=False, no_color=True)
+        ns = argparse.Namespace(day=str(day) if day else None, media_dest=None, json=False, color=False, no_color=True)
         from ingestlib.status_stage import run_status
 
         def go():
@@ -1238,8 +1236,8 @@ class IngestUI:
 
     def _do_doctor(self):
         lines = [_tr("Ação: Doctor", "Action: Doctor"),
-                 _tr("Checa ffmpeg/ffprobe/raw2bmx/libs/aaf2/libxxhash, SSD AVID, discos e caminhos dos dias",
-                     "Checks ffmpeg/ffprobe/raw2bmx/aaf2/libxxhash, AVID SSD, disks and day paths")]
+                 _tr("Checa ffmpeg/ffprobe/raw2bmx/aaf2/libxxhash, destino de mídia, discos e caminhos dos dias",
+                     "Checks ffmpeg/ffprobe/raw2bmx/aaf2/libxxhash, media destination, disks and day paths")]
         ns = argparse.Namespace(color=False, no_color=True)
         from ingestlib.doctor import run_doctor
 
@@ -1290,8 +1288,7 @@ class IngestUI:
         opts = [("n", _tr("Nenhum HD2 (sem espelho)", "No HD2 (no mirror)"), lambda: self._set_cfg_hd2(None))]
         base = icommon.MEDIA_ROOT
         if base.is_dir():
-            disks = sorted([p for p in base.iterdir()
-                            if p.is_dir() and p.name.upper() != "AVID"], key=lambda p: p.name)
+            disks = sorted([p for p in base.iterdir() if p.is_dir()], key=lambda p: p.name)
             for i, d in enumerate(disks[:8], 1):
                 mark = _tr(" (atual)", " (current)") if str(self.cfg.get("hd2")) == str(d) else ""
                 opts.append((str(i), _tr("HD2: ", "HD2: ") + f"{d}{mark}", lambda d=d: self._set_cfg_hd2(str(d))))
@@ -1472,7 +1469,7 @@ class IngestUI:
             ff = (p * 48) % 1.0 if idx < 48 else 1.0
             s = self._mc_dialog(
                 "Transcode", str(o / (clip + ".mov")),
-                f"{icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/20261219/V01_{clip}.mxf", ff,
+                f"{icommon.DEFAULT_MEDIA_DEST}/Avid MediaFiles/MXF/20261219/V01_{clip}.mxf", ff,
                 f"Time left 00:{max(0, int((1-p)*9)):02d} (0.05 clipes/s)",
                 f"Total: {int(p*48)} / 48 clipes", p,
                 f"Files processed: {idx} / 48", None, None, int(p*48), 48)
@@ -1484,7 +1481,7 @@ class IngestUI:
             ff = (p * 83) % 1.0 if idx < 83 else 1.0
             s = self._mc_dialog(
                 "Audio", str(dst / "AUDIO" / "210226" / wav),
-                f"{icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/20261219/A01_210226_{idx:03d}.mxf", ff,
+                f"{icommon.DEFAULT_MEDIA_DEST}/Avid MediaFiles/MXF/20261219/A01_210226_{idx:03d}.mxf", ff,
                 f"Time left 00:{max(0, int((1-p)*6)):02d} (1.4 WAV/s)",
                 f"Total: {int(p*83)} / 83 WAV", p,
                 f"Files processed: {idx} / 83", None, None, int(p*83), 83)
