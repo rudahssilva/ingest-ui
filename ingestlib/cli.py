@@ -68,7 +68,79 @@ def build_parser():
     pe.add_argument("target", nargs="?", help="ponto de montagem/cartao (ex /run/media/$USER/SDCARD)")
     pe.add_argument("--yes", "-y", action="store_true")
     _add_ui(pe)
+
+    pm = sub.add_parser("mount", help="monta um disco conectado (lsblk/udisksctl) ou lista os disponíveis")
+    pm.add_argument("target", nargs="?", help="dispositivo (/dev/sdb1), rotulo, UUID ou número da lista")
+    pm.add_argument("--list", "-l", action="store_true", help="apenas lista os discos conectados")
+    _add_ui(pm)
     return ap
+
+
+def _tty_prompt(msg):
+    """Lê uma linha do terminal mesmo quando o stdin foi redirecionado (ex.: MC)."""
+    try:
+        sys.stdout.write(msg)
+        sys.stdout.flush()
+        with open("/dev/tty", "r", encoding="utf-8", errors="replace") as t:
+            line = t.readline()
+        if line == "":
+            return None
+        return line.strip()
+    except Exception:
+        try:
+            return input(msg).strip()
+        except Exception:
+            return None
+
+
+def _run_mount(args):
+    from . import mounts
+    log = Log(echo=True)
+    try:
+        devs = mounts.list_block_devices()
+    except Exception as e:
+        log.line(colorize(f"FALHOU: não consegui listar discos: {e}", "red", "bold"))
+        return 1
+    if not devs:
+        log.line(colorize("Nenhum disco com sistema de arquivos encontrado.", "yellow"))
+        return 0
+    target = getattr(args, "target", None)
+    if not target:
+        log.line(colorize("Discos conectados:", "bold"))
+        nums = {}
+        for i, d in enumerate(devs, 1):
+            label = d["label"] or d["uuid"][:8] or "—"
+            st = f"montado em {d['mountpoint']}" if d["mounted"] else "desmontado"
+            log.line(f"  {i:2d}) {d['dev']:<12} {label:<16} {d['fstype']:<8} {d['size_txt']:>8}  {st}")
+            if not d["mounted"] and d["mountable"]:
+                nums[str(i)] = d["dev"]
+        if getattr(args, "list", False):
+            return 0
+        if not nums:
+            log.line(colorize("Nenhum disco conectado desmontado para montar.", "yellow"))
+            return 0
+        if not (sys.stdin.isatty() or Path("/dev/tty").exists()):
+            return 0
+        ans = _tty_prompt("Número ou dispositivo para montar (vazio = sair): ")
+        if not ans:
+            return 0
+        target = nums.get(ans, ans)
+    else:
+        if target.isdigit():
+            try:
+                target = devs[int(target) - 1]["dev"]
+            except Exception:
+                pass
+    ok, dev, mp, msg = mounts.mount_device(target)
+    if ok:
+        extra = f" em {mp}" if mp else ""
+        if "já está montado" in msg:
+            log.line(colorize(f"Disco {dev} já está montado{extra}.", "yellow", "bold"))
+        else:
+            log.line(colorize(f"✔ Disco montado: {dev}{extra}", "green", "bold"))
+        return 0
+    log.line(colorize(f"FALHOU: {dev}: {msg}", "red", "bold"))
+    return 1
 
 
 def _run_eject(args):
@@ -126,7 +198,7 @@ def main(argv=None):
         argv = sys.argv[1:]
     else:
         argv = list(argv)
-    commands = {"copy", "transcode", "aaf", "verify", "status", "doctor", "eject"}
+    commands = {"copy", "transcode", "aaf", "verify", "status", "doctor", "eject", "mount"}
     # aliases/legado
     if "--sync" in argv:
         rest = [a for a in argv if a != "--sync"]
@@ -185,5 +257,7 @@ def main(argv=None):
         return run_doctor(args)
     if cmd == "eject":
         return _run_eject(args)
+    if cmd == "mount":
+        return _run_mount(args)
     ap.print_help()
     return 0

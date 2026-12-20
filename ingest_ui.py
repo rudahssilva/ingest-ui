@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ingestlib import ui as iui  # noqa: E402
 from ingestlib import common as icommon  # noqa: E402
 from ingestlib import i18n  # noqa: E402
+from ingestlib import mounts as imounts  # noqa: E402
 from ingestlib.i18n import tr as _tr, set_lang as _set_lang, get_lang as _get_lang  # noqa: E402
 from ingestlib.common import human as _human, request_cancel, clear_cancel, is_cancelled  # noqa: E402
 
@@ -1614,6 +1615,8 @@ class IngestUI:
                 "F5 Copy sha256+xxh128 (with HD2: verified HD1 -> HD2)"),
             _tr("F6 Transcode · F7 AAF (completo/rápido) · F8 Verify (quick/full) · Status/Doctor no menu F9",
                 "F6 Transcode · F7 AAF (full/quick) · F8 Verify (quick/full) · Status/Doctor in F9 menu"),
+            _tr("M = montar disco conectado (lsblk/udisksctl) — em Options/Command ou tecla M",
+                "M = mount connected disk (lsblk/udisksctl) — in Options/Command or key M"),
             _tr("Durante a execução: Enter (botão focado), Esc ou C cancela — progresso salvo; F5/F6 retomam",
                 "During a run: Enter (focused button), Esc or C cancels — progress saved; F5/F6 resume"),
             _tr("F3 viewer · F4 edita só documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
@@ -1644,6 +1647,41 @@ class IngestUI:
         self.open_choice(_tr("Opções de cópia — HD2 (espelho) / auto-eject",
                              "Copy options — HD2 (mirror) / auto-eject"), self._copy_options())
 
+    def _mount_device(self, dev):
+        ok, devname, mp, msg = imounts.mount_device(dev, interactive=True)
+        if ok:
+            self.refresh_panels()
+            if mp:
+                line = _tr(f"✔ Disco montado: {devname} em {mp}", f"✔ Disk mounted: {devname} at {mp}")
+            else:
+                line = _tr(f"✔ Disco montado: {devname}", f"✔ Disk mounted: {devname}")
+            self.msg = (_tr("Montar disco", "Mount disk"), [line], False)
+        else:
+            self.msg = (_tr("Montar disco", "Mount disk"),
+                        [_tr(f"✖ Falhou ao montar {devname}: {msg}",
+                             f"✖ Failed to mount {devname}: {msg}")], True)
+
+    def _open_mount_dialog(self):
+        try:
+            devs = imounts.list_block_devices()
+            cands = [d for d in devs if d["mountable"] and not d["mounted"]]
+        except Exception as e:
+            self.msg = (_tr("Montar disco", "Mount disk"), [str(e)], True)
+            return
+        if not cands:
+            self.msg = (_tr("Montar disco", "Mount disk"),
+                        [_tr("Nenhum disco conectado desmontado encontrado.",
+                             "No unmounted connected disk found.")], False)
+            return
+        opts = []
+        for i, d in enumerate(cands[:24]):
+            label = d["label"] or (d["uuid"][:8] if d["uuid"] else d["name"])
+            txt = f"{d['dev']}  {label}  [{d['fstype']}]  {d['size_txt']}"
+            key = str(i + 1) if i < 9 else (chr(ord('a') + i - 9) if i < 35 else "")
+            opts.append((key, txt, lambda dev=d["dev"]: self._mount_device(dev)))
+        opts.append(("esc", _tr("Cancelar", "Cancel"), lambda: None))
+        self.open_choice(_tr("Montar disco conectado", "Mount connected disk"), opts)
+
     def _menu_defs(self):
         return [
             ("Left", [
@@ -1669,11 +1707,13 @@ class IngestUI:
                 ("Verify...", "F8", self._open_verify_choice),
                 ("Status", "", self._do_status),
                 ("Doctor", "F2", self._do_doctor),
+                (_tr("Montar disco conectado...", "Mount connected disk..."), "M", self._open_mount_dialog),
                 (_tr("Info do arquivo", "File info"), "i", lambda: self._panel_cmd(self.active, "info")),
                 (_tr("Pesquisar na pasta", "Search folder"), "/", self.do_search),
             ]),
             ("Options", [
                 (_tr("Opções de cópia (HD2 / eject)", "Copy options (HD2 / eject)"), "H", self._open_copy_options),
+                (_tr("Montar disco conectado...", "Mount connected disk..."), "M", self._open_mount_dialog),
                 (_tr("Idioma / Language (PT ↔ EN)", "Language / Idioma (EN ↔ PT)"), "", self._open_language_choice),
                 (_tr("Ajuda", "Help"), "F1", self._show_help),
             ]),
@@ -1897,6 +1937,8 @@ class IngestUI:
                 self.show_info(p.cwd / e["name"])
         elif k in (ord('h'), ord('H')):
             self._open_copy_options()
+        elif k in (ord('m'), ord('M')):
+            self._open_mount_dialog()
         elif k == ord('/'):
             self.do_search()
         elif k in (curses.KEY_UP, ord('k')):

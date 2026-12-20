@@ -66,6 +66,7 @@ Abre com dois painéis em `/run/media/$USER` (ou passe os caminhos: `ingest-ui O
 | `/` | pesquisa incremental na pasta atual (não recursiva; Esc restaura) |
 | `i` | informações do arquivo (duração, fps, codec, resolução, bitrate, TC, áudio…) |
 | `H` | opções de cópia: HD2 (espelho) e auto-eject |
+| `M` | montar disco conectado (lista discos montáveis via `lsblk`/`udisksctl`) |
 | F5 | Copy/Ingest (mostra resumo e pede OK; sha256+xxh128) |
 | F6 | Transcode do dia (vídeo + áudio externo) |
 | F7 | gerar AAF (completo com sha256 ou rápido) |
@@ -101,6 +102,9 @@ ingest verify /caminho/DAY_2026-02-21 --full
 
 ingest status /caminho/DAY_2026-02-21
 ingest doctor
+ingest mount --list              # discos conectados (montados e desmontados)
+ingest mount /dev/sdb1           # monta (também aceita rótulo ou UUID)
+ingest mount                     # interativo: lista e pergunta qual montar
 ingest eject /run/media/$USER/A001
 ```
 
