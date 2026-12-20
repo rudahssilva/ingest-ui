@@ -75,7 +75,7 @@ Abre com dois painéis em `/run/media/$USER` (ou passe os caminhos: `ingest-ui O
 | F3 / F4 | visualizar / editar documento de texto (F4 não abre mídia no editor) |
 | F1 / F10 | ajuda / sair |
 
-Durante qualquer operação aparece a barra de progresso; **Esc** ou **C** cancela, salvando o estado para retomar depois. Toda ação de ingest mostra um resumo antes de começar.
+Nos diálogos, **Tab / ← →** movem o foco entre os botões (**OK / Cancelar**), **Enter/Espaço** acionam o botão focado e **Esc/C** cancelam; também dá para clicar com o mouse. Durante uma operação, **Tab/←→ + Enter** ou **Esc/C** cancelam (o botão **Cancelar** fica focável). O idioma pode ser trocado em **F9 → Options → Idioma / Language** (ou `"lang": "en"` em `~/.config/ingest-ui.json`); a interface e os logs do motor têm versão em inglês e o texto em português foi acentuado.
 
 ### CLI
 

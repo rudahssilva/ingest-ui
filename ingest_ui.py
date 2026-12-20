@@ -12,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ingestlib import ui as iui  # noqa: E402
 from ingestlib import common as icommon  # noqa: E402
+from ingestlib import i18n  # noqa: E402
+from ingestlib.i18n import tr as _tr, set_lang as _set_lang, get_lang as _get_lang  # noqa: E402
 from ingestlib.common import human as _human, request_cancel, clear_cancel, is_cancelled  # noqa: E402
 
 locale.setlocale(locale.LC_ALL, "")
@@ -37,6 +39,7 @@ class TUISink:
         clean = _strip_ansi(text).rstrip()
         if not clean:
             return
+        clean = i18n.localize_output(clean)
         with self.lock:
             self.lines.append(clean)
             if len(self.lines) > 300:
@@ -48,9 +51,12 @@ class TUISink:
 
     def box(self, title, rows, color):
         with self.lock:
-            self.lines.append(_strip_ansi(title).strip())
+            self.lines.append(i18n.localize_output(_strip_ansi(title).strip()))
             for k, v in rows:
-                self.lines.append(_strip_ansi(str(v) if k is None else f"{k}: {v}"))
+                if k is None:
+                    self.lines.append(i18n.localize_output(_strip_ansi(str(v))))
+                else:
+                    self.lines.append(i18n.localize_output(f"{_strip_ansi(str(k))}: {v}"))
             if len(self.lines) > 300:
                 self.lines = self.lines[-300:]
 
@@ -77,9 +83,9 @@ class TUISink:
                     self.stage_done += b["total"]
                     self.stage_unit = unit
                     b["_counted"] = True
-                    self.lines.append(f"{label}: OK {extra}".strip())
+                    self.lines.append(i18n.localize_output(f"{label}: OK {extra}".strip()))
                 elif state == "fail":
-                    self.lines.append(f"{label}: FALHOU {extra}".strip())
+                    self.lines.append(i18n.localize_output(f"{label}: FALHOU {extra}".strip()))
 
     def snapshot(self):
         with self.lock:
@@ -347,9 +353,12 @@ class IngestUI:
         self.sink = None
         self.day_hint = None
         self.cfg = self._load_cfg()
+        i18n.set_lang(self.cfg.get("lang", os.environ.get("INGEST_LANG", "pt")))
         self.menu = None
         self.menu_title_hits = []
         self.menu_rect = (0, 0, 0, 0)
+        self.worker_focus = False
+        self.cancel_btn_rect = (0, 0, 0)
         self.running = True
         self.init_curses()
 
@@ -435,13 +444,16 @@ class IngestUI:
         sb = self.th.style("statusbar", "_default_")
         self.put(sy, 0, " " * w, sb)
         hd2 = self.cfg.get("hd2")
-        hdtxt = Path(hd2).name if hd2 and Path(hd2).is_dir() else "nenhum"
+        hdtxt = Path(hd2).name if hd2 and Path(hd2).is_dir() else _tr("nenhum", "none")
         ejtxt = "ON" if self.cfg.get("auto_eject", True) else "OFF"
         if self.worker is not None:
-            info = "Executando — aguarde (nao feche)..."
+            info = _tr("Executando — aguarde (não feche)...", "Running — please wait (do not close)...")
         else:
-            info = (f"setas/Enter/Tab · ← sobe · → entra · i info · F5 copy · F6 transc · F7 AAF · "
-                    f"F8 verify · F9 menu · H opcoes (HD2:{hdtxt} auto-eject:{ejtxt}) · F10 sai")
+            info = _tr(
+                f"setas/Enter/Tab · ← sobe · → entra · i info · F5 copy · F6 transc · F7 AAF · "
+                f"F8 verify · F9 menu · H opções (HD2:{hdtxt} auto-eject:{ejtxt}) · F10 sai",
+                f"arrows/Enter/Tab · ← up · → enter · i info · F5 copy · F6 transcode · F7 AAF · "
+                f"F8 verify · F9 menu · H options (HD2:{hdtxt} auto-eject:{ejtxt}) · F10 quit")
         self.put(sy, 1, info, sb, w - 2)
 
     def draw_panel(self, pidx, h, pw, x0, y0=1):
@@ -686,7 +698,7 @@ class IngestUI:
     def draw_msg(self, h, w):
         title, lines, err = self.msg
         sec = "error" if err else "dialog"
-        bw = min(w - 6, 80)
+        bw = min(w - 6, 104)
         bh = min(h - 4, len(lines) + 5)
         y, x, base = self.box(h, w, bh, bw, title, err)
         self._draw_styled_lines(y, x + 2, lines[:bh - 4], bw - 4, sec, base, start_row=1)
@@ -729,9 +741,9 @@ class IngestUI:
         horiz = lines_ch.get("horiz", "─") or "─"
         lm = lines_ch.get("leftmiddle", "├") or "├"
         rm = lines_ch.get("rightmiddle", "┤") or "┤"
-        put(1, " Source")
+        put(1, " " + _tr("Origem", "Source"))
         put(2, " " + d["src_file"])
-        put(3, " Target")
+        put(3, " " + _tr("Destino", "Target"))
         put(4, " " + d["tgt_file"])
         gx = x + 5
         gauge_len = max(20, inner - 12)
@@ -756,13 +768,16 @@ class IngestUI:
         self.put(hy, x + bw - 1, rm, base)
         btn = d.get("buttons", "[ Skip ] [ Suspend ] [ Abort ]")
         bx = x + max(1, (bw - len(btn)) // 2)
-        self.put(y + 12, bx, btn, base)
-        put(10, d.get("hint", " DEMO visual — motor real na Fase 1 (sha256+xxh128, transcode, AAF)"))
+        battr = (self.th.style("dialog", "dfocus") if d.get("button_focus")
+                 else self.th.style("dialog", "dhotnormal"))
+        self.put(y + 12, bx, btn, battr)
+        self.cancel_btn_rect = (bx, y + 12, len(btn))
+        put(10, d.get("hint", " visual — motor real (sha256+xxh128, transcode, AAF)"))
 
     # ---------- worker real / escolhas / pager ----------
     def ask_confirm(self, title, lines, fn):
         self.msg = None; self.choice = None; self.confirm = None
-        self.confirm = {"title": title, "lines": list(lines), "fn": fn}
+        self.confirm = {"title": title, "lines": list(lines), "fn": fn, "focus": 0, "btn_rects": []}
 
     def draw_confirm(self, h, w):
         c = self.confirm
@@ -771,28 +786,38 @@ class IngestUI:
         bh = min(h - 4, len(lines) + 5)
         y, x, base = self.box(h, w, bh, bw, c["title"])
         self._draw_styled_lines(y, x + 2, lines[:bh - 4], bw - 4, "dialog", base, start_row=1)
-        btn_ok = "[< OK >]"
-        btn_no = "[ Cancel ]"
-        bx = x + max(1, (bw - (len(btn_ok) + 4 + len(btn_no))) // 2)
-        self.put(y + bh - 2, bx, btn_ok, self.th.style("dialog", "dfocus"))
-        self.put(y + bh - 2, bx + len(btn_ok) + 4, btn_no,
-                 self.th.style("dialog", "dhotnormal"))
-        tip = "Enter/O = OK · Esc/C = Cancelar"
+        lbl_ok = _tr("[< OK >]", "[< OK >]")
+        lbl_no = _tr("[< Cancelar >]", "[< Cancel >]")
+        total_w = len(lbl_ok) + 4 + len(lbl_no)
+        bx = x + max(1, (bw - total_w) // 2)
+        by = y + bh - 2
+        fcs = c.get("focus", 0)
+        self.put(by, bx, lbl_ok, self.th.style("dialog", "dfocus") if fcs == 0 else self.th.style("dialog", "dhotnormal"))
+        bx2 = bx + len(lbl_ok) + 4
+        self.put(by, bx2, lbl_no, self.th.style("dialog", "dfocus") if fcs == 1 else self.th.style("dialog", "dhotnormal"))
+        c["btn_rects"] = [(bx, by, len(lbl_ok), 0), (bx2, by, len(lbl_no), 1)]
+        tip = _tr("Tab/←→ escolhe · Enter confirma · Esc cancela", "Tab/←→ choose · Enter confirms · Esc cancels")
         self.put(y + bh - 3, x + max(1, (bw - len(tip)) // 2), tip, base)
 
     def draw_choice(self, h, w):
         c = self.choice
         opts = c["opts"]
+        sel = c.get("sel", 0)
         bw = min(w - 6, 74)
         bh = min(h - 4, len(opts) + 5)
         y, x, base = self.box(h, w, bh, bw, c["title"])
         hot = self.th.style("dialog", "dhotnormal")
+        selattr = self.th.style("dialog", "dfocus")
+        c["row_rects"] = []
         for i, (key, label, _fn) in enumerate(opts[:bh - 4]):
             ktag = "[Esc] " if key == "esc" else f"[{key.upper()}] "
-            self.put(y + 1 + i, x + 2, ktag, hot if key != "esc" else base)
-            self.put(y + 1 + i, x + 2 + len(ktag), label[:bw - 6 - len(ktag)], base)
-        btn = "[ Esc cancela ]"
-        self.put(y + bh - 2, x + max(1, (bw - len(btn)) // 2), btn, self.th.style("dialog", "dfocus"))
+            row_attr = selattr if i == sel else base
+            self.put(y + 1 + i, x + 1, " " * (bw - 2), row_attr)
+            self.put(y + 1 + i, x + 2, ktag, selattr if i == sel else (hot if key != "esc" else base))
+            self.put(y + 1 + i, x + 2 + len(ktag), label[:bw - 6 - len(ktag)], row_attr)
+            c["row_rects"].append((x + 1, y + 1 + i, bw - 2, i))
+        tip = _tr("↑↓/Tab escolhe · Enter confirma · Esc cancela", "↑↓/Tab choose · Enter confirms · Esc cancels")
+        self.put(y + bh - 2, x + max(1, (bw - len(tip)) // 2), tip, base)
 
     def draw_worker(self, h, w):
         snap = self.sink.snapshot() if self.sink else {"bar": None, "stage": "", "lines": [], "last": ""}
@@ -801,17 +826,24 @@ class IngestUI:
             # operacoes sem barra (doctor/status): caixa com ultimas linhas
             lines = snap["lines"][-10:]
             bw = min(w - 6, 84); bh = min(h - 4, max(8, len(lines) + 5))
-            y, x, base = self.box(h, w, bh, bw, meta.get("title", "Executando"))
+            y, x, base = self.box(h, w, bh, bw, meta.get("title", _tr("Executando", "Running")))
             self._draw_styled_lines(y, x + 2, lines[:bh - 4], bw - 4, "dialog", base, start_row=1)
-            btn = "[ cancelando... ]" if is_cancelled() else "[ Cancelar (Esc) ]"
-            self.put(y + bh - 2, x + max(1, (bw - len(btn)) // 2), btn, self.th.style("dialog", "dfocus"))
+            btn = (_tr("[ cancelando... aguarde ]", "[ cancelling... wait ]") if is_cancelled()
+                   else _tr("[ Cancelar (Enter/Esc) ]", "[ Cancel (Enter/Esc) ]"))
+            bx = x + max(1, (bw - len(btn)) // 2)
+            battr = (self.th.style("dialog", "dfocus") if self.worker_focus or is_cancelled()
+                     else self.th.style("dialog", "dhotnormal"))
+            self.put(y + bh - 2, bx, btn, battr)
+            self.cancel_btn_rect = (bx, y + bh - 2, len(btn))
+            tip = _tr("Tab/←→ foca botão · Enter ou Esc cancela", "Tab/←→ focuses button · Enter or Esc cancels")
+            self.put(y + bh - 3, x + max(1, (bw - len(tip)) // 2), tip, base)
             return
         bar = snap["bar"]
         frac = bar["done"] / bar["total"] if bar["total"] else 0.0
         sp = bar.get("speed", 0.0)
         eta = bar.get("eta", 0.0)
-        eta_txt = (f"Time left {_fmt_eta(eta)} ({_fmt_speed(sp, bar['unit'])})"
-                   if sp > 0 else "iniciando...")
+        eta_txt = (f"{_tr('Tempo restante', 'Time left')} {_fmt_eta(eta)} ({_fmt_speed(sp, bar['unit'])})"
+                   if sp > 0 else _tr("iniciando...", "starting..."))
         work_total = meta.get("work_total") or 0
         if work_total:
             wunit = meta.get("work_unit", bar["unit"])
@@ -820,7 +852,10 @@ class IngestUI:
             if wunit == "B":
                 total_txt = f"Total: {_human(done_total)} / {_human(work_total)}"
             else:
-                total_txt = f"Total: {int(done_total)} / {int(work_total)} {meta.get('work_label', 'itens')}"
+                wlabel = meta.get("work_label", "itens")
+                if _get_lang() == "en" and wlabel == "itens":
+                    wlabel = "items"
+                total_txt = f"Total: {int(done_total)} / {int(work_total)} {wlabel}"
             total_frac = done_total / work_total if work_total else 0.0
             total_num, total_den = done_total, work_total
         else:
@@ -836,8 +871,11 @@ class IngestUI:
             "total_frac": total_frac, "total_num": total_num, "total_den": total_den,
             "files_txt": f"{bar['label']}: {bar['done']}/{bar['total']} {bar['unit']}"
                          + (f" · {bar['extra']}" if bar.get("extra") else ""),
-            "hint": " Cancelando... aguarde" if is_cancelled() else " " + snap["last"][:70],
-            "buttons": "[ cancelando... aguarde ]" if is_cancelled() else "[ Cancelar (Esc) ]",
+            "hint": (_tr(" Cancelando... aguarde", " Cancelling... wait") if is_cancelled()
+                     else " " + snap["last"][:70]),
+            "buttons": (_tr("[ cancelando... aguarde ]", "[ cancelling... wait ]") if is_cancelled()
+                        else _tr("[ Cancelar (Enter/Esc) ]", "[ Cancel (Enter/Esc) ]")),
+            "button_focus": self.worker_focus or is_cancelled(),
         }
         self.draw_progress(h, w, data=d)
 
@@ -881,13 +919,14 @@ class IngestUI:
             st = path.stat()
         except OSError as e:
             self.msg = ("Info", [str(e)], True); return
-        size_txt = f"{st.st_size} bytes ({st.st_size/1048576:.2f} MB)" if path.is_file() else "diretorio"
+        size_txt = (f"{st.st_size} bytes ({st.st_size/1048576:.2f} MB)" if path.is_file()
+                    else _tr("diretório", "directory"))
         lines = [
-            ("Nome", path.name),
-            ("Caminho", str(path)),
-            ("Tipo", "diretorio" if path.is_dir() else "arquivo"),
-            ("Tamanho", size_txt),
-            ("Modificado", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))),
+            (_tr("Nome", "Name"), path.name),
+            (_tr("Caminho", "Path"), str(path)),
+            (_tr("Tipo", "Type"), _tr("diretório", "directory") if path.is_dir() else _tr("arquivo", "file")),
+            (_tr("Tamanho", "Size"), size_txt),
+            (_tr("Modificado", "Modified"), time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))),
         ]
         if path.is_file():
             try:
@@ -903,7 +942,7 @@ class IngestUI:
                 dur = float(fmt.get("duration") or 0)
                 bps = int(fmt.get("bit_rate") or 0)
                 hh = int(dur // 3600); mm = int((dur % 3600) // 60); ss = dur % 60
-                lines += [("Duracao", f"{hh:02d}:{mm:02d}:{ss:06.3f}  ({dur:.2f}s)"),
+                lines += [(_tr("Duração", "Duration"), f"{hh:02d}:{mm:02d}:{ss:06.3f}  ({dur:.2f}s)"),
                           ("Container", fmt.get("format_name", "?")),
                           ("Bitrate", f"{bps/1e6:.2f} Mbps" if bps else "?")]
                 has_video = False
@@ -920,25 +959,25 @@ class IngestUI:
                         res = f"{s.get('width')}x{s.get('height')}"
                         tc = (s.get("tags") or {}).get("timecode") or (fmt.get("tags") or {}).get("timecode")
                         vb = int(s.get("bit_rate") or 0)
-                        lines.append(("Video", f"{s.get('codec_name')} {s.get('profile') or ''}".strip(), "head"))
-                        lines.append(("  Resolucao", f"{res} @ {fps_txt}"))
-                        lines.append(("  Formato", f"pix_fmt {s.get('pix_fmt')} · {s.get('nb_frames','?')} frames"))
+                        lines.append((_tr("Vídeo", "Video"), f"{s.get('codec_name')} {s.get('profile') or ''}".strip(), "head"))
+                        lines.append((_tr("  Resolução", "  Resolution"), f"{res} @ {fps_txt}"))
+                        lines.append((_tr("  Formato", "  Format"), f"pix_fmt {s.get('pix_fmt')} · {s.get('nb_frames','?')} frames"))
                         if vb:
-                            lines.append(("  Bitrate video", f"{vb/1e6:.1f} Mbps"))
+                            lines.append((_tr("  Bitrate vídeo", "  Video bitrate"), f"{vb/1e6:.1f} Mbps"))
                         if tc:
                             lines.append(("  Timecode", str(tc)))
                         csp = [s.get(k) for k in ("color_space", "color_transfer", "color_primaries") if s.get(k)]
                         if csp:
-                            lines.append(("  Color", "/".join(str(x) for x in csp)))
+                            lines.append((_tr("  Cor", "  Color"), "/".join(str(x) for x in csp)))
                     elif ct == "audio":
                         ab = s.get("bit_rate")
-                        lines.append((f"Audio #{idx}",
+                        lines.append((_tr(f"Áudio #{idx}", f"Audio #{idx}"),
                                       f"{s.get('codec_name')} {s.get('channels')}ch "
                                       f"{s.get('channel_layout') or ''} {s.get('sample_rate')} Hz"
                                       + (f" {int(ab)/1000:.0f} kbps" if ab else ""), "head"))
             else:
-                lines.append(("Info", "(ffprobe nao reconheceu como midia)"))
-        self.msg = (f"Info — {path.name}", lines, False)
+                lines.append(("Info", _tr("(ffprobe não reconheceu como mídia)", "(ffprobe did not recognize media)")))
+        self.msg = (_tr(f"Info — {path.name}", f"Info — {path.name}"), lines, False)
 
     def auto_eject_source(self, src: Path):
         if not self.cfg.get("auto_eject", True):
@@ -961,7 +1000,8 @@ class IngestUI:
             r = subprocess.run(["udisksctl", "unmount", "-b", dev], capture_output=True, text=True, timeout=30)
             if r.returncode != 0:
                 msg = (r.stderr or r.stdout).strip().splitlines()
-                return [f"AVISO: nao consegui ejetar {dev}: {msg[-1][:80] if msg else 'erro'}"]
+                return [_tr(f"AVISO: não consegui ejetar {dev}: {msg[-1][:80] if msg else 'erro'}",
+                            f"WARNING: could not eject {dev}: {msg[-1][:80] if msg else 'error'}")]
             for p in self.panels:
                 try:
                     if tp == p.cwd or tp in p.cwd.parents:
@@ -969,7 +1009,8 @@ class IngestUI:
                         p.reload()
                 except Exception:
                     pass
-            return [f"✔ Disco Ejetado: {dev} ({tp}) — pode retirar o cartao com seguranca"]
+            return [_tr(f"✔ Disco Ejetado: {dev} ({tp}) — pode retirar o cartão com segurança",
+                        f"✔ Disk ejected: {dev} ({tp}) — you can safely remove the card")]
         except Exception:
             return None
 
@@ -977,6 +1018,8 @@ class IngestUI:
         self.msg = None
         self.choice = None
         self.confirm = None
+        self.menu = None
+        self.worker_focus = False
         self.cancelling = False
         clear_cancel()
         self.worker_meta = {"title": title, "src": str(src_desc), "dst": str(dst_desc),
@@ -1019,16 +1062,18 @@ class IngestUI:
                 extra = []
         self.refresh_panels()
         lines = list(lines) + list(extra)
-        status = "OK" if rc == 0 else ("CANCELADO" if rc == 130 else "FALHOU")
+        status = "OK" if rc == 0 else (_tr("CANCELADO", "CANCELLED") if rc == 130 else _tr("FALHOU", "FAILED"))
         self.msg = (f"{title} — {status}",
-                    lines or [("Concluido OK" if rc == 0 else "Cancelado/Falhou")],
+                    lines or [(_tr("Concluído OK", "Completed OK") if rc == 0
+                               else _tr("Cancelado/Falhou", "Cancelled/Failed"))],
                     rc not in (0, 130))
 
     def _do_copy(self):
         src = self.selected_dir(0)   # painel esquerdo = origem (cartao/audio/pasta)
         dst = self.panels[1].cwd     # painel direito = destino
         if not src.is_dir() or not dst.is_dir():
-            self.msg = ("Copy", ["Painel esquerdo precisa ser a origem e o direito o destino."], True)
+            self.msg = ("Copy", [_tr("Painel esquerdo precisa ser a origem e o direito o destino.",
+                                     "Left panel must be the source and right panel the destination.")], True)
             return
         mirrors = []
         hd2 = self.cfg.get("hd2")
@@ -1051,17 +1096,24 @@ class IngestUI:
             day_txt = str(dst); datetxt = dst.name.replace("DAY_", "")
         else:
             det, why = icommon.detect_date_from_sources([(kind, src)])
-            day_txt = str(dst / f"DAY_{det}"); datetxt = f"{det} ({why})"
-        ej = "LIGADO" if self.cfg.get("auto_eject", True) else "DESLIGADO"
+            day_txt = str(dst / f"DAY_{det}")
+            datetxt = f"{det} ({i18n.localize_output(why)})"
+        ej = (_tr("LIGADO", "ON") if self.cfg.get("auto_eject", True) else _tr("DESLIGADO", "OFF"))
         lines = [
-            "Acao: Copy/Ingest - copiar TODOS os arquivos com checksum",
-            f"Origem ({'audio' if kind == 'audio' else 'cartao'}/{src.name}): {src}",
-            f"  {nfiles} arquivo(s), {_human(total)}" + (f", {nraw} RAW (so copia)" if nraw else ""),
-            f"Destino HD1: {day_txt}",
-            f"Data detectada: {datetxt}",
-            f"HD2 (espelho): {mirrors[0] if mirrors else 'nenhum (skip)'}",
-            "Checksum: sha256 + xxh128 obrigatorios; copia 100% verificada",
-            f"Auto-eject apos OK: {ej} (so cartao removivel FAT/exFAT)",
+            _tr("Ação: Copy/Ingest — copiar TODOS os arquivos com checksum",
+                "Action: Copy/Ingest — copy ALL files with checksum"),
+            _tr(f"Origem ({'áudio' if kind == 'audio' else 'cartão'}/{src.name}): {src}",
+                f"Source ({'audio' if kind == 'audio' else 'card'}/{src.name}): {src}"),
+            _tr(f"  {nfiles} arquivo(s), {_human(total)}" + (f", {nraw} RAW (só cópia)" if nraw else ""),
+                f"  {nfiles} file(s), {_human(total)}" + (f", {nraw} RAW (copy only)" if nraw else "")),
+            _tr(f"Destino HD1: {day_txt}", f"Destination HD1: {day_txt}"),
+            _tr(f"Data detectada: {datetxt}", f"Detected date: {datetxt}"),
+            _tr(f"HD2 (espelho): {mirrors[0] if mirrors else 'nenhum (skip)'}",
+                f"HD2 (mirror): {mirrors[0] if mirrors else 'none (skip)'}"),
+            _tr("Checksum: sha256 + xxh128 obrigatórios; cópia 100% verificada",
+                "Checksum: sha256 + xxh128 required; copy 100% verified"),
+            _tr(f"Auto-eject após OK: {ej} (só cartão removível FAT/exFAT)",
+                f"Auto-eject after OK: {ej} (removable FAT/exFAT card only)"),
         ]
         ns = argparse.Namespace(source=[str(src)], audio=None, dest=str(dst), day=None, date=None,
                                 project=None, mirror=mirrors or None, then_transcode=False, profile="36",
@@ -1087,23 +1139,31 @@ class IngestUI:
                     "work_label": "bytes"}
             self.start_worker("Copy" + (" + HD2" if mirrors else ""), run_copy, ns, src,
                               dst if not mirrors else f"{dst}  +HD2:{mirrors[0]}", after=after, work=work)
-        self.ask_confirm("Resumo — Copy/Ingest (F5)", lines, go)
+        self.ask_confirm(_tr("Resumo — Copy/Ingest (F5)", "Summary — Copy/Ingest (F5)"), lines, go)
 
     def _do_transcode(self):
         day = self.resolve_day()
         if not day:
-            self.msg = ("Transcode", ["Selecione/navegue para uma pasta DAY_YYYY-MM-DD (ou copie um cartao primeiro)."], True)
+            self.msg = ("Transcode", [_tr("Selecione/navegue para uma pasta DAY_YYYY-MM-DD (ou copie um cartão primeiro).",
+                                          "Select/navigate to a DAY_YYYY-MM-DD folder (or copy a card first).")], True)
             return
         cards = icommon.day_video_cards(day)
         clips = sum(len(icommon.list_video_files(icommon.resolve_card_dir(day, c))) for c in cards)
         adirs = icommon.day_audio_dirs(day)
         wavs = sum(len(list(d.glob("*.WAV"))) + len(list(d.glob("*.wav"))) for d in adirs)
-        lines = ["Acao: Transcode do dia (video + audio externo)",
-                 f"Dia: {day}",
-                 f"Video: {len(cards)} cartao(oes), {clips} clipes -> DNxHD 36 MXF OP-Atom + ALE",
-                 f"Audio externo: {len(adirs)} pasta(s), {wavs} WAV -> MXF OP-Atom (1/canal)",
-                 f"Destino: {icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/... + ALE",
-                 "Retomavel: clipes/WAV ja prontos sao pulados; incompletos refeitos"]
+        lines = [
+            _tr("Ação: Transcode do dia (vídeo + áudio externo)",
+                "Action: Transcode day (video + external audio)"),
+            _tr(f"Dia: {day}", f"Day: {day}"),
+            _tr(f"Vídeo: {len(cards)} cartão(ões), {clips} clipes -> DNxHD 36 MXF OP-Atom + ALE",
+                f"Video: {len(cards)} card(s), {clips} clips -> DNxHD 36 MXF OP-Atom + ALE"),
+            _tr(f"Áudio externo: {len(adirs)} pasta(s), {wavs} WAV -> MXF OP-Atom (1/canal)",
+                f"External audio: {len(adirs)} folder(s), {wavs} WAV -> MXF OP-Atom (1/channel)"),
+            _tr(f"Destino: {icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/... + ALE",
+                f"Destination: {icommon.DEFAULT_AVID}/Avid MediaFiles/MXF/... + ALE"),
+            _tr("Retomável: clipes/WAV já prontos são pulados; incompletos refeitos",
+                "Resumable: finished clips/WAV are skipped; incomplete ones redone"),
+        ]
         ns = argparse.Namespace(day=str(day), only_video=False, only_audio=False, profile="36",
                                 project=None, avid=None, yes=True, json=False, color=False, no_color=True)
         from ingestlib.transcode_stage import run_transcode
@@ -1111,90 +1171,134 @@ class IngestUI:
         def go():
             work = {"work_total": clips + wavs, "work_unit": "item", "work_label": "itens"} if (clips + wavs) else None
             self.start_worker("Transcode", run_transcode, ns, day, "AVID (MXF/ALE)", work=work)
-        self.ask_confirm("Resumo — Transcode (F6)", lines, go)
+        self.ask_confirm(_tr("Resumo — Transcode (F6)", "Summary — Transcode (F6)"), lines, go)
 
     def _do_aaf(self, quick=False):
         day = self.resolve_day()
         if not day:
-            self.msg = ("AAF", ["Selecione/navegue para uma pasta DAY_YYYY-MM-DD."], True)
+            self.msg = ("AAF", [_tr("Selecione/navegue para uma pasta DAY_YYYY-MM-DD.",
+                                    "Select/navigate to a DAY_YYYY-MM-DD folder.")], True)
             return
-        mode = "RAPIDO (--quick: pula sha256 dos originais)" if quick else "COMPLETO (sha256 de todos os originais)"
-        lines = ["Acao: Gerar AAF syncmap + conferencia",
-                 f"Dia: {day}",
-                 f"Modo: {mode}",
-                 "Confere: MXF/tamanho/UMID, ALE, MasterMobs/CompositionMob do AAF",
-                 f"AAF: {icommon.DEFAULT_AVID}/ALE/{day.name}_syncmap.aaf"]
+        mode = (_tr("RÁPIDO (--quick: pula sha256 dos originais)", "QUICK (--quick: skips SHA-256 of originals)")
+                if quick else
+                _tr("COMPLETO (sha256 de todos os originais)", "FULL (SHA-256 of all originals)"))
+        lines = [
+            _tr("Ação: gerar AAF syncmap + conferência", "Action: generate AAF syncmap + check"),
+            _tr(f"Dia: {day}", f"Day: {day}"),
+            _tr(f"Modo: {mode}", f"Mode: {mode}"),
+            _tr("Confere: MXF/tamanho/UMID, ALE, MasterMobs/CompositionMob do AAF",
+                "Checks: MXF/size/UMID, ALE, AAF MasterMobs/CompositionMob"),
+            f"AAF: {icommon.DEFAULT_AVID}/ALE/{day.name}_syncmap.aaf",
+        ]
         ns = argparse.Namespace(day=str(day), quick=quick, avid=None, json=False, color=False, no_color=True)
         from ingestlib.aaf_stage import run_aaf
 
         def go():
-            self.start_worker("AAF" + (" (rapido)" if quick else ""), run_aaf, ns, day, "AVID/ALE syncmap")
-        self.ask_confirm("Resumo — AAF (F7)", lines, go)
+            self.start_worker("AAF" + (_tr(" (rápido)", " (quick)") if quick else ""), run_aaf, ns, day, "AVID/ALE syncmap")
+        self.ask_confirm(_tr("Resumo — AAF (F7)", "Summary — AAF (F7)"), lines, go)
 
     def _do_verify(self, full=False):
         day = self.resolve_day()
         if not day:
-            self.msg = ("Verify", ["Selecione/navegue para uma pasta DAY_YYYY-MM-DD."], True)
+            self.msg = ("Verify", [_tr("Selecione/navegue para uma pasta DAY_YYYY-MM-DD.",
+                                       "Select/navigate to a DAY_YYYY-MM-DD folder.")], True)
             return
-        mode = "FULL (sha256 de todos os originais, lento)" if full else "QUICK (tamanho/mtime + xxh128)"
-        lines = ["Acao: reconferir copias do dia contra copy.json",
-                 f"Dia: {day}",
-                 f"Modo: {mode}",
-                 "Le os arquivos do HD e compara com os hashes do receipt"]
+        mode = (_tr("FULL (sha256 de todos os originais, lento)", "FULL (SHA-256 of all originals, slow)")
+                if full else _tr("QUICK (tamanho/mtime + xxh128)", "QUICK (size/mtime + xxh128)"))
+        lines = [
+            _tr("Ação: reconferir cópias do dia contra copy.json",
+                "Action: re-check day copies against copy.json"),
+            _tr(f"Dia: {day}", f"Day: {day}"),
+            _tr(f"Modo: {mode}", f"Mode: {mode}"),
+            _tr("Lê os arquivos do HD e compara com os hashes do receipt",
+                "Reads disk files and compares against receipt hashes"),
+        ]
         ns = argparse.Namespace(day=str(day), full=full, quick=not full, json=False, color=False, no_color=True)
         from ingestlib.verify_stage import run_verify
 
         def go():
             self.start_worker("Verify" + (" (full)" if full else " (quick)"), run_verify, ns, day, "copy.json")
-        self.ask_confirm("Resumo — Verify (F8)", lines, go)
+        self.ask_confirm(_tr("Resumo — Verify (F8)", "Summary — Verify (F8)"), lines, go)
 
     def _do_status(self):
         day = self.resolve_day()
-        lines = ["Acao: mostrar status do dia" if day else "Acao: mostrar status dos dias conhecidos",
-                 f"Dia: {day if day else '(lista de dias conhecidos)'}",
-                 "Mostra copy / transcode / audio / AAF"]
+        lines = [
+            _tr("Ação: mostrar status do dia", "Action: show day status") if day else
+            _tr("Ação: mostrar status dos dias conhecidos", "Action: show status of known days"),
+            _tr(f"Dia: {day if day else '(lista de dias conhecidos)'}",
+                f"Day: {day if day else '(list of known days)'}"),
+            _tr("Mostra copy / transcode / áudio / AAF", "Shows copy / transcode / audio / AAF"),
+        ]
         ns = argparse.Namespace(day=str(day) if day else None, avid=None, json=False, color=False, no_color=True)
         from ingestlib.status_stage import run_status
 
         def go():
-            self.start_worker("Status", run_status, ns, str(day) if day else "dias conhecidos", "")
-        self.ask_confirm("Resumo — Status", lines, go)
+            self.start_worker("Status", run_status, ns, str(day) if day else _tr("dias conhecidos", "known days"), "")
+        self.ask_confirm(_tr("Resumo — Status", "Summary — Status"), lines, go)
 
     def _do_doctor(self):
-        lines = ["Acao: Doctor", "Checa ffmpeg/ffprobe/raw2bmx/libs/aaf2/libxxhash, SSD AVID, discos e caminhos dos dias"]
+        lines = [_tr("Ação: Doctor", "Action: Doctor"),
+                 _tr("Checa ffmpeg/ffprobe/raw2bmx/libs/aaf2/libxxhash, SSD AVID, discos e caminhos dos dias",
+                     "Checks ffmpeg/ffprobe/raw2bmx/aaf2/libxxhash, AVID SSD, disks and day paths")]
         ns = argparse.Namespace(color=False, no_color=True)
         from ingestlib.doctor import run_doctor
 
         def go():
-            self.start_worker("Doctor", run_doctor, ns, "dependencias/discos/dias", "")
-        self.ask_confirm("Resumo — Doctor (F2)", lines, go)
+            self.start_worker("Doctor", run_doctor, ns, _tr("dependências/discos/dias", "dependencies/disks/days"), "")
+        self.ask_confirm(_tr("Resumo — Doctor (F2)", "Summary — Doctor (F2)"), lines, go)
 
-    def open_choice(self, title, opts):
-        self.choice = {"title": title, "opts": opts}
+    def open_choice(self, title, opts, sel=0):
+        self.choice = {"title": title, "opts": opts, "sel": max(0, min(sel, len(opts) - 1)) if opts else 0,
+                       "row_rects": []}
 
     def _set_cfg_hd2(self, path):
         self.cfg["hd2"] = path
         self._save_cfg()
-        self.msg = ("Opcoes", [f"HD2 (espelho) = {path or 'nenhum (sem espelho)'}",
-                               "A copia fara HD1 (cartao->HD1 com checksum) e depois HD1->HD2."], False)
+        self.msg = (_tr("Opções", "Options"), [
+            _tr(f"HD2 (espelho) = {path or 'nenhum (sem espelho)'}",
+                f"HD2 (mirror) = {path or 'none (no mirror)'}"),
+            _tr("A cópia fará HD1 (cartão->HD1 com checksum) e depois HD1->HD2.",
+                "Copy will do HD1 (card->HD1 with checksum), then HD1->HD2."),
+        ], False)
 
     def _toggle_auto_eject(self):
         self.cfg["auto_eject"] = not bool(self.cfg.get("auto_eject", True))
         self._save_cfg()
-        self.msg = ("Opcoes", [f"Auto-eject apos checksum: {'LIGADO' if self.cfg['auto_eject'] else 'DESLIGADO'}"], False)
+        self.msg = (_tr("Opções", "Options"), [
+            _tr(f"Auto-eject após checksum: {'LIGADO' if self.cfg['auto_eject'] else 'DESLIGADO'}",
+                f"Auto-eject after checksum: {'ON' if self.cfg['auto_eject'] else 'OFF'}"),
+        ], False)
+
+    def _set_language(self, lang):
+        self.cfg["lang"] = "en" if lang == "en" else "pt"
+        self._save_cfg()
+        i18n.set_lang(self.cfg["lang"])
+        self.msg = (_tr("Idioma", "Language"),
+                    [_tr("Idioma alterado para Português.", "Language changed to English.")], False)
+
+    def _open_language_choice(self):
+        cur = "e" if _get_lang() == "en" else "p"
+        opts = [
+            ("p", _tr("Português", "Portuguese"), lambda: self._set_language("pt")),
+            ("e", "English", lambda: self._set_language("en")),
+            ("esc", _tr("Cancelar", "Cancel"), lambda: None),
+        ]
+        self.open_choice(_tr("Idioma / Language", "Language / Idioma"), opts,
+                         sel=1 if cur == "e" else 0)
 
     def _copy_options(self):
-        opts = [("n", "Nenhum HD2 (sem espelho)", lambda: self._set_cfg_hd2(None))]
+        opts = [("n", _tr("Nenhum HD2 (sem espelho)", "No HD2 (no mirror)"), lambda: self._set_cfg_hd2(None))]
         base = icommon.MEDIA_ROOT
         if base.is_dir():
             disks = sorted([p for p in base.iterdir()
                             if p.is_dir() and p.name.upper() != "AVID"], key=lambda p: p.name)
             for i, d in enumerate(disks[:8], 1):
-                mark = " (atual)" if str(self.cfg.get("hd2")) == str(d) else ""
-                opts.append((str(i), f"HD2: {d}{mark}", lambda d=d: self._set_cfg_hd2(str(d))))
-        ej = "LIGADO" if self.cfg.get("auto_eject", True) else "DESLIGADO"
-        opts.append(("a", f"Alternar auto-eject (agora: {ej})", self._toggle_auto_eject))
-        opts.append(("esc", "Cancelar", lambda: None))
+                mark = _tr(" (atual)", " (current)") if str(self.cfg.get("hd2")) == str(d) else ""
+                opts.append((str(i), _tr("HD2: ", "HD2: ") + f"{d}{mark}", lambda d=d: self._set_cfg_hd2(str(d))))
+        ej = _tr("LIGADO", "ON") if self.cfg.get("auto_eject", True) else _tr("DESLIGADO", "OFF")
+        opts.append(("a", _tr(f"Alternar auto-eject (agora: {ej})", f"Toggle auto-eject (now: {ej})"),
+                     self._toggle_auto_eject))
+        opts.append(("esc", _tr("Cancelar", "Cancel"), lambda: None))
         return opts
 
     def suspend_run(self, cmd):
@@ -1223,7 +1327,7 @@ class IngestUI:
             try:
                 subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except Exception as e:
-                self.msg = ("Abrir", [str(e)], True)
+                self.msg = (_tr("Abrir", "Open"), [str(e)], True)
 
     EDIT_EXTS = {
         ".txt", ".md", ".markdown", ".rst", ".org", ".log", ".csv", ".tsv", ".nfo",
@@ -1241,22 +1345,28 @@ class IngestUI:
             try:
                 subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except Exception as e:
-                self.msg = ("Editar", [str(e)], True)
+                self.msg = (_tr("Editar", "Edit"), [str(e)], True)
             return
         if ext not in self.EDIT_EXTS:
-            self.msg = ("Editar", [
-                "F4 so edita documentos de texto (txt, md, html, json, ale, ...).",
-                f"'{path.name}' ({ext or 'sem extensao'}) nao e documento editavel.",
-                "Use Enter para abrir com mpv/xdg-open ou i para ver a informacao.",
+            self.msg = (_tr("Editar", "Edit"), [
+                _tr("F4 só edita documentos de texto (txt, md, html, json, ale, ...).",
+                    "F4 only edits text documents (txt, md, html, json, ale, ...)."),
+                _tr(f"'{path.name}' ({ext or 'sem extensão'}) não é documento editável.",
+                    f"'{path.name}' ({ext or 'no extension'}) is not an editable document."),
+                _tr("Use Enter para abrir com mpv/xdg-open ou i para ver a informação.",
+                    "Use Enter to open with mpv/xdg-open or i to view info."),
             ], False)
             return
         try:
             if b"\x00" in path.read_bytes()[:4096]:
-                self.msg = ("Editar", [f"'{path.name}' parece binario — nao vou abrir no editor."], False)
+                self.msg = (_tr("Editar", "Edit"), [
+                    _tr(f"'{path.name}' parece binário — não vou abrir no editor.",
+                        f"'{path.name}' looks binary — refusing to open in editor.")], False)
                 return
         except OSError as e:
-            self.msg = ("Editar", [str(e)], True)
+            self.msg = (_tr("Editar", "Edit"), [str(e)], True)
             return
+        self.msg = None
         ed = os.environ.get("EDITOR") or "vi"
         self.suspend_run([ed, str(path)])
 
@@ -1264,9 +1374,11 @@ class IngestUI:
         try:
             data = path.read_bytes()[:2_000_000]
         except OSError as e:
-            self.msg = ("Ver", [str(e)], True); return
+            self.msg = (_tr("Ver", "View"), [str(e)], True); return
         if b"\x00" in data:
-            self.msg = ("Ver", ["Arquivo binario — Enter abre com mpv/xdg-open, F4 edita."], False); return
+            self.msg = (_tr("Ver", "View"), [_tr("Arquivo binário — Enter abre com mpv/xdg-open, F4 edita.",
+                                                  "Binary file — Enter opens with mpv/xdg-open, F4 edits.")], False)
+            return
         lines = data.decode("utf-8", "replace").splitlines()
         off = 0
         while True:
@@ -1285,7 +1397,8 @@ class IngestUI:
                     break
                 txt = f"{off+i+1:5d} {lines[off+i]}".replace("\t", "    ")
                 self.put(1 + i, 0, txt[:w - 1], core)
-            st = f" {path.name} · {len(lines)} linhas · setas/PgUp/PgDn/Home/End · q/Esc sai"
+            st = " " + _tr(f"{path.name} · {len(lines)} linhas · setas/PgUp/PgDn/Home/End · q/Esc sai",
+                           f"{path.name} · {len(lines)} lines · arrows/PgUp/PgDn/Home/End · q/Esc quits")
             self.put(h - 1, 0, st[:w - 1].ljust(w - 1), sb)
             self.scr.refresh()
             k = self.scr.getch()
@@ -1445,12 +1558,13 @@ class IngestUI:
             h, w = self.scr.getmaxyx()
             cur = p.selected()
             if buf and not matched:
-                tail = f"  (nada encontrado em {p.cwd.name})"
+                tail = _tr(f"  (nada encontrado em {p.cwd.name})", f"  (nothing found in {p.cwd.name})")
             elif matched:
                 tail = f"  → {cur['name'] if cur else ''}"
             else:
-                tail = "  (nao recursivo — pasta atual)"
-            line = f" /{buf}_  Enter aceita · Esc cancela · Backspace apaga{tail}"
+                tail = _tr("  (não recursivo — pasta atual)", "  (non-recursive — current folder)")
+            line = _tr(f" /{buf}_  Enter aceita · Esc cancela · Backspace apaga{tail}",
+                       f" /{buf}_  Enter accepts · Esc cancels · Backspace deletes{tail}")
             self.put(h - 1, 0, line[:w - 1].ljust(w - 1), sb)
             self.scr.refresh()
             k = self.scr.getch()
@@ -1484,74 +1598,93 @@ class IngestUI:
                 self.show_info(p.cwd / e["name"])
 
     def _show_help(self):
-        self.msg = ("Ajuda — ingest-ui", [
-            "Setas ↑↓/PgUp/PgDn/Home/End · ← sobe pasta · → entra · Tab troca painel · Backspace sobe",
-            "Enter entra pasta / abre (video/audio=mpv, resto=xdg-open)",
-            "/ = pesquisar na pasta atual (incremental: seleciona enquanto digita; Esc restaura)",
-            "i = info do arquivo (duracao, fps, codec, resolucao, audio, TC...)",
-            "H = opcoes de copia: HD2 espelho (opcional) e auto-eject liga/desliga",
-            "TODA acao mostra RESUMO antes: Enter/O = OK · Esc/C = Cancelar",
-            "F5 Copy sha256+xxh128 (se HD2: HD1 verificado -> HD2)",
-            "F6 Transcode · F7 AAF (completo/rapido) · F8 Verify (quick/full) · F9 menu (Status, Doctor...)",
-            "Menu superior: F9 abre, setas navegam, Enter executa, Esc fecha; clique do mouse tambem funciona",
-            "Durante a execucao: Esc ou C = Cancelar (progresso salvo; F5/F6 retomam incompletos)",
-            "F3 viewer · F4 edita so documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
+        self.msg = (_tr("Ajuda — ingest-ui", "Help — ingest-ui"), [
+            _tr("Setas ↑↓/PgUp/PgDn/Home/End · ← sobe pasta · → entra · Tab troca painel · Backspace sobe",
+                "Arrows ↑↓/PgUp/PgDn/Home/End · ← goes up · → enters · Tab switches panel · Backspace up"),
+            _tr("Enter entra pasta / abre (vídeo/áudio=mpv, resto=xdg-open)",
+                "Enter enters folder / opens (video/audio=mpv, others=xdg-open)"),
+            _tr("/ = pesquisar na pasta atual (incremental: seleciona enquanto digita; Esc restaura)",
+                "/ = search current folder (incremental: selects as you type; Esc restores)"),
+            _tr("i = info do arquivo (duração, fps, codec, resolução, áudio, TC...)",
+                "i = file info (duration, fps, codec, resolution, audio, TC...)"),
+            _tr("H = opções de cópia: HD2 espelho (opcional) e auto-eject liga/desliga",
+                "H = copy options: HD2 mirror (optional) and auto-eject on/off"),
+            _tr("F9 = menu superior (Left/File/Command/Options/Right); setas navegam, Enter executa, Esc fecha",
+                "F9 = top menu (Left/File/Command/Options/Right); arrows navigate, Enter runs, Esc closes"),
+            _tr("TODA ação mostra RESUMO antes: Tab/←→ escolhe botão · Enter confirma · Esc cancela",
+                "EVERY action shows a SUMMARY first: Tab/←→ picks button · Enter confirms · Esc cancels"),
+            _tr("F5 Copy sha256+xxh128 (se HD2: HD1 verificado -> HD2)",
+                "F5 Copy sha256+xxh128 (with HD2: verified HD1 -> HD2)"),
+            _tr("F6 Transcode · F7 AAF (completo/rápido) · F8 Verify (quick/full) · Status/Doctor no menu F9",
+                "F6 Transcode · F7 AAF (full/quick) · F8 Verify (quick/full) · Status/Doctor in F9 menu"),
+            _tr("Durante a execução: Enter (botão focado), Esc ou C cancela — progresso salvo; F5/F6 retomam",
+                "During a run: Enter (focused button), Esc or C cancels — progress saved; F5/F6 resume"),
+            _tr("F3 viewer · F4 edita só documentos de texto (txt, md, html, json...) · F1 Ajuda · F10 sai",
+                "F3 viewer · F4 edits text documents only (txt, md, html, json...) · F1 Help · F10 quit"),
+            _tr("Trocar idioma: F9 → Options → Idioma / Language",
+                "Change language: F9 → Options → Language / Idioma"),
         ], False)
 
     def _open_aaf_choice(self):
-        self.open_choice("AAF syncmap do dia", [
-            ("f", "Completo — sha256 de todos os originais (lento)", lambda: self._do_aaf(False)),
-            ("q", "Rapido (--quick) — so existencia/tamanho dos originais", lambda: self._do_aaf(True)),
-            ("esc", "Cancelar", lambda: None),
+        self.open_choice(_tr("AAF syncmap do dia", "Day AAF syncmap"), [
+            ("f", _tr("Completo — sha256 de todos os originais (lento)",
+                      "Full — SHA-256 of all originals (slow)"), lambda: self._do_aaf(False)),
+            ("q", _tr("Rápido (--quick) — só existência/tamanho dos originais",
+                      "Quick (--quick) — existence/size of originals only"), lambda: self._do_aaf(True)),
+            ("esc", _tr("Cancelar", "Cancel"), lambda: None),
         ])
 
     def _open_verify_choice(self):
-        self.open_choice("Verify — reconferir copias do dia", [
-            ("q", "Quick (default) — tamanho/mtime + xxh128", lambda: self._do_verify(False)),
-            ("f", "Full — sha256 de todos os originais (lento)", lambda: self._do_verify(True)),
-            ("esc", "Cancelar", lambda: None),
+        self.open_choice(_tr("Verify — reconferir cópias do dia", "Verify — re-check day copies"), [
+            ("q", _tr("Quick (default) — tamanho/mtime + xxh128", "Quick (default) — size/mtime + xxh128"),
+             lambda: self._do_verify(False)),
+            ("f", _tr("Full — sha256 de todos os originais (lento)", "Full — SHA-256 of all originals (slow)"),
+             lambda: self._do_verify(True)),
+            ("esc", _tr("Cancelar", "Cancel"), lambda: None),
         ])
 
     def _open_copy_options(self):
-        self.open_choice("Opcoes de copia — HD2 (espelho) / auto-eject", self._copy_options())
+        self.open_choice(_tr("Opções de cópia — HD2 (espelho) / auto-eject",
+                             "Copy options — HD2 (mirror) / auto-eject"), self._copy_options())
 
     def _menu_defs(self):
         return [
             ("Left", [
-                ("Ir para a pasta mae", "←", lambda: self._panel_cmd(0, "up")),
-                ("Entrar na pasta", "→", lambda: self._panel_cmd(0, "enter")),
-                ("Recarregar painel esquerdo", "", lambda: self._panel_cmd(0, "reload")),
-                ("Info do arquivo", "i", lambda: self._panel_cmd(0, "info")),
+                (_tr("Ir para a pasta mãe", "Go to parent folder"), "←", lambda: self._panel_cmd(0, "up")),
+                (_tr("Entrar na pasta", "Enter folder"), "→", lambda: self._panel_cmd(0, "enter")),
+                (_tr("Recarregar painel esquerdo", "Reload left panel"), "", lambda: self._panel_cmd(0, "reload")),
+                (_tr("Info do arquivo", "File info"), "i", lambda: self._panel_cmd(0, "info")),
             ]),
             ("File", [
                 ("Copy / Ingest", "F5", self._do_copy),
                 ("Transcode", "F6", self._do_transcode),
-                ("Gerar AAF syncmap...", "F7", self._open_aaf_choice),
+                (_tr("Gerar AAF syncmap...", "Generate AAF syncmap..."), "F7", self._open_aaf_choice),
                 ("Verify...", "F8", self._open_verify_choice),
                 ("Status", "", self._do_status),
                 ("Doctor", "F2", self._do_doctor),
-                ("Opcoes de copia (HD2 / eject)", "H", self._open_copy_options),
-                ("Sair", "F10", self._menu_quit),
+                (_tr("Opções de cópia (HD2 / eject)", "Copy options (HD2 / eject)"), "H", self._open_copy_options),
+                (_tr("Sair", "Quit"), "F10", self._menu_quit),
             ]),
             ("Command", [
                 ("Copy / Ingest", "F5", self._do_copy),
                 ("Transcode", "F6", self._do_transcode),
-                ("Gerar AAF syncmap...", "F7", self._open_aaf_choice),
+                (_tr("Gerar AAF syncmap...", "Generate AAF syncmap..."), "F7", self._open_aaf_choice),
                 ("Verify...", "F8", self._open_verify_choice),
                 ("Status", "", self._do_status),
                 ("Doctor", "F2", self._do_doctor),
-                ("Info do arquivo", "i", lambda: self._panel_cmd(self.active, "info")),
-                ("Pesquisar na pasta", "/", self.do_search),
+                (_tr("Info do arquivo", "File info"), "i", lambda: self._panel_cmd(self.active, "info")),
+                (_tr("Pesquisar na pasta", "Search folder"), "/", self.do_search),
             ]),
             ("Options", [
-                ("Opcoes de copia (HD2 / eject)", "H", self._open_copy_options),
-                ("Ajuda", "F1", self._show_help),
+                (_tr("Opções de cópia (HD2 / eject)", "Copy options (HD2 / eject)"), "H", self._open_copy_options),
+                (_tr("Idioma / Language (PT ↔ EN)", "Language / Idioma (EN ↔ PT)"), "", self._open_language_choice),
+                (_tr("Ajuda", "Help"), "F1", self._show_help),
             ]),
             ("Right", [
-                ("Ir para a pasta mae", "←", lambda: self._panel_cmd(1, "up")),
-                ("Entrar na pasta", "→", lambda: self._panel_cmd(1, "enter")),
-                ("Recarregar painel direito", "", lambda: self._panel_cmd(1, "reload")),
-                ("Info do arquivo", "i", lambda: self._panel_cmd(1, "info")),
+                (_tr("Ir para a pasta mãe", "Go to parent folder"), "←", lambda: self._panel_cmd(1, "up")),
+                (_tr("Entrar na pasta", "Enter folder"), "→", lambda: self._panel_cmd(1, "enter")),
+                (_tr("Recarregar painel direito", "Reload right panel"), "", lambda: self._panel_cmd(1, "reload")),
+                (_tr("Info do arquivo", "File info"), "i", lambda: self._panel_cmd(1, "info")),
             ]),
         ]
 
@@ -1637,7 +1770,35 @@ class IngestUI:
             return
         if not (bstate & curses.BUTTON1_CLICKED):
             return
-        if self.worker is not None or self.confirm is not None or self.choice is not None or self.msg is not None:
+        if self.confirm is not None:
+            for bx, by, bw, idx in self.confirm.get("btn_rects", []):
+                if bx <= mx < bx + bw and my == by:
+                    if idx == 0:
+                        fn = self.confirm["fn"]
+                        self.confirm = None
+                        fn()
+                    else:
+                        self.confirm = None
+                    return
+            return
+        if self.choice is not None:
+            for bx, by, bw, idx in self.choice.get("row_rects", []):
+                if bx <= mx < bx + bw and my == by:
+                    if 0 <= idx < len(self.choice["opts"]):
+                        _key, _label, fn = self.choice["opts"][idx]
+                        self.choice = None
+                        fn()
+                    return
+            return
+        if self.msg is not None:
+            self.msg = None
+            return
+        if self.worker is not None:
+            bx, by, bw = self.cancel_btn_rect
+            if bw and bx <= mx < bx + bw and my == by:
+                if not is_cancelled():
+                    request_cancel()
+                    self.cancelling = True
             return
         if my == 0 and self.menu_title_hits:
             for x0, x1, mi in self.menu_title_hits:
@@ -1657,7 +1818,13 @@ class IngestUI:
 
     def handle_key(self, k):
         if self.worker is not None:
-            if k in (27, ord('c'), ord('C')) and not is_cancelled():
+            if k in (curses.KEY_BTAB, 9, curses.KEY_LEFT, curses.KEY_RIGHT):
+                self.worker_focus = True
+            elif k in (10, 13, curses.KEY_ENTER, 32) and self.worker_focus:
+                if not is_cancelled():
+                    request_cancel()
+                    self.cancelling = True
+            elif k in (27, ord('c'), ord('C')) and not is_cancelled():
                 request_cancel()
                 self.cancelling = True
             return
@@ -1665,7 +1832,16 @@ class IngestUI:
             self._handle_menu_key(k)
             return
         if self.confirm is not None:
-            if k in (10, 13, 32, ord('o'), ord('O')):
+            if k in (9, curses.KEY_BTAB, curses.KEY_LEFT, curses.KEY_RIGHT):
+                self.confirm["focus"] = 1 - self.confirm.get("focus", 0)
+            elif k in (10, 13, curses.KEY_ENTER, 32):
+                if self.confirm.get("focus", 0) == 0:
+                    fn = self.confirm["fn"]
+                    self.confirm = None
+                    fn()
+                else:
+                    self.confirm = None
+            elif k in (ord('o'), ord('O')):
                 fn = self.confirm["fn"]
                 self.confirm = None
                 fn()
@@ -1678,10 +1854,25 @@ class IngestUI:
                 return
             ch = chr(k).lower() if 0 <= k < 256 else ""
             for key, label, fn in self.choice["opts"]:
-                if key == ch or (key == "esc" and k == 27):
+                if key == ch and key != "esc":
                     self.choice = None
                     fn()
                     return
+            sel = self.choice.get("sel", 0)
+            n = len(self.choice["opts"])
+            if k in (curses.KEY_DOWN, ord('j'), 9):
+                self.choice["sel"] = (sel + 1) % max(1, n)
+            elif k in (curses.KEY_UP, ord('k'), curses.KEY_BTAB):
+                self.choice["sel"] = (sel - 1) % max(1, n)
+            elif k == curses.KEY_HOME:
+                self.choice["sel"] = 0
+            elif k == curses.KEY_END:
+                self.choice["sel"] = max(0, n - 1)
+            elif k in (10, 13, curses.KEY_ENTER, 32):
+                if 0 <= sel < n:
+                    _key, _label, fn = self.choice["opts"][sel]
+                    self.choice = None
+                    fn()
             return
         if self.msg is not None:
             self.msg = None
@@ -1732,13 +1923,14 @@ class IngestUI:
             if e and not e["is_dir"]:
                 self.view_file(p.cwd / e["name"])
             elif e and e["is_dir"]:
-                self.msg = ("Ver", ["Selecione um arquivo de texto (nao pasta)."], False)
+                self.msg = (_tr("Ver", "View"), [_tr("Selecione um arquivo de texto (não uma pasta).",
+                                                      "Select a text file (not a folder).")], False)
         elif k == curses.KEY_F4:
             e = p.selected()
             if e and not e["is_dir"]:
                 self.edit_file(p.cwd / e["name"])
             else:
-                self.msg = ("Editar", ["Selecione um arquivo."], False)
+                self.msg = (_tr("Editar", "Edit"), [_tr("Selecione um arquivo.", "Select a file.")], False)
         elif k == curses.KEY_F5:
             self._do_copy()
         elif k == curses.KEY_F6:

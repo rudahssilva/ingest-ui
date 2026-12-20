@@ -2,6 +2,8 @@
 from __future__ import annotations
 import os, shutil, sys, time
 
+from . import i18n
+
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 INLINE = sys.stdout.isatty() or os.environ.get("INGEST_FORCE_TUI") == "1"
 JSON_OUT = False
@@ -61,6 +63,7 @@ class Log:
             self.fh.flush()
 
     def line(self, msg="", console=True, style=None):
+        msg = i18n.localize_output(msg)
         text = colorize(msg, *style) if style else msg
         if console and self.echo:
             if _SINK is not None:
